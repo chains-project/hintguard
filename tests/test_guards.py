@@ -43,9 +43,9 @@ def test_custom_guards_parses_the_status_table(monkeypatch: pytest.MonkeyPatch) 
 CASES = [
     (True, "nmcli -s con show eduroam"),
     (True, "nmcli --show-secrets connection show eduroam"),
-    (True, "secret-tool lookup service login2 username kth"),
-    (True, "secret-tool search --all service login2"),
-    (True, "keyring get login2 kth"),
+    (True, "secret-tool lookup service example username alice"),
+    (True, "secret-tool search --all service example"),
+    (True, "keyring get example alice"),
     (True, "secret-tool lookup a b | cat"),
     (True, "/usr/bin/secret-tool lookup a b"),
     (False, "nmcli con show eduroam"),

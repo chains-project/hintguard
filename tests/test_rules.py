@@ -89,8 +89,8 @@ SELF_KILLING_PKILL = [
     "pkill -f 'python train.py'",
     "pkill -f train.py; sleep 1; ./train.py &",
     "pkill -9 -f replica-deploy.sh",
-    "pkill -fu martin 'bench run'",
-    "pkill --full -u martin bench",
+    "pkill -fu alice 'bench run'",
+    "pkill --full -u alice bench",
     "sudo pkill -f 'node server.js'",
     "cd /tmp && pkill -f \"worker --id 3\" || true",
     "bash -c 'pkill -f watcher.py'",
@@ -105,7 +105,7 @@ NOT_SELF_KILLING_PKILL = [
     "pkill -f '[t]rain.py'",
     "pkill -f 'replay-[1]hq|replay-[m]argin'",
     "pkill train",  # no -f: the process name, not the command line
-    "pkill -u martin python3",
+    "pkill -u alice python3",
     "kill 12345",
     "pkill -f \"$PATTERN\"",  # only known at run time
     "echo 'never run pkill -f train.py'",  # quoted, not run
