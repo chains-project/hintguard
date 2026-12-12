@@ -140,6 +140,9 @@ ruff check . && mypy hintguard && pytest
 
 Tests that need nah are skipped when it is not installed; CI installs nah 1.8.0.
 
+Release: bump `version` in `pyproject.toml`, commit, then push a tag `v<version>`;
+[`publish.yml`](.github/workflows/publish.yml) publishes it to PyPI through a trusted publisher.
+
 ## License
 
 MIT. [`tests/data/nah-corpus/`](tests/data/nah-corpus/) is an excerpt of nah's corpus, MIT,
