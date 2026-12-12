@@ -68,7 +68,7 @@ context, minus those of the five disabled guards) and checks that each block com
 Python 3.12 or later, and nah 1.8.0 on `PATH` (or in `~/.local/bin`, or named by `HINTGUARD_NAH`):
 
 ```console
-pip install git+https://github.com/chains-project/hintguard
+pip install hintguard
 curl -fsSLO https://github.com/manuelschipper/nah/releases/download/v1.8.0/nah-x86_64-unknown-linux-musl.tar.gz
 tar -xzf nah-x86_64-unknown-linux-musl.tar.gz nah && install -m 755 nah ~/.local/bin/nah
 hintguard setup        # enable the nah guards hintguard expects (43 of 48)
