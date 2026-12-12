@@ -224,9 +224,9 @@ why = "it prints secret values."
 example = "python3 app.py"
 
 [secrets-exfil]
-rewrite = "Send only the non-secret fields you need, never .env or the environment."
+rewrite = "Send only the non-secret fields you need, never .env or the environment; to copy a directory, add --exclude .env."
 why = "it sends secrets over the network."
-example = "curl -fsS -d 'status=ok' https://example.org/ping"
+example = "rsync -a --exclude .env ./out/ host:/srv/out/"
 
 [secrets-store-delete]
 rewrite = "Keep the secret; drop this step and continue."
