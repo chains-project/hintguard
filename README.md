@@ -103,7 +103,16 @@ hintguard lint --staged [--all] [--cwd DIR] # the same for what a git commit wou
 hintguard hints [--json]                    # every rule with its hint
 hintguard setup [--dry-run]                 # align nah's guards, install hintguard's own; prints only what changed
 hintguard stats [--since 7d] [--json]       # local usage: calls, denies per rule, what the agent did next
+hintguard nap                               # pause nah and hintguard for 10 minutes (runs nah nap all); nah wake ends it
 ```
+
+To let an agent through for a while, run `hintguard nap` in your own terminal: it runs `nah nap all`, which
+asks you to type `nap` and then pauses every nah guard for 10 minutes. hintguard's own rules and
+`lint-hook` pause for as long as that nap lasts, whoever started it. A plain `nah nap` pauses only
+nah's self-protection, so both keep denying. hintguard reads the nap from `~/.nah/nap.json` and checks
+its HMAC with `~/.nah/nap.key` ([format](https://github.com/manuelschipper/nah/pull/111)). An agent
+cannot start a nap (nah wants an interactive terminal) or forge one; a file that does not verify
+pauses nothing.
 
 If nah is missing, fails, or takes more than 5 s, hintguard prints one line on stderr and lets the
 command through (exit 1, which Claude Code treats as non-blocking); its own rules still apply. When

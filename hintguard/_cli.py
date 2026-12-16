@@ -1,17 +1,19 @@
 """hintguard command line: a PreToolUse hook that denies risky shell commands with a rewrite hint,
-and a PostToolUse hook that sends an agent back to a shell script it wrote that switches off set -e."""
+and a PostToolUse hook that sends an agent back to a shell script it wrote that switches off set -e.
+Both pause while a `nah nap all` is active (`hintguard nap` starts one)."""
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 from importlib.metadata import version
 from importlib.resources import files
 from pathlib import Path
 
-from . import _errexit, _log, _nah, _rules
+from . import _errexit, _log, _nah, _nap, _rules
 from ._hints import MAX_LEN, Hint, hint, table
 
 # Tools whose input `command` runs in a shell: Bash, and Monitor (a background shell watch).
@@ -30,8 +32,8 @@ def verdict(command: str, cwd: str) -> tuple[list[Hint], str | None]:
 
 def verdict_full(command: str, cwd: str) -> tuple[list[Hint], str | None, str | None, str | None]:
     """As verdict, plus the kind of nah's failure and why its check was partial (see _nah), each None
-    when it does not apply."""
-    rules = _rules.check(command, cwd)
+    when it does not apply. During a verified `nah nap all`, own rules pause; nah delegates itself."""
+    rules = [] if _nap.paused() else _rules.check(command, cwd)
     error = error_kind = partial = None
     try:
         guards, partial = _nah.decide(command, cwd)
@@ -94,6 +96,8 @@ def cmd_lint_hook(_: argparse.Namespace) -> int:
         paths = [os.path.join(cwd, p) for p in _errexit.patched_paths(str(tool_input.get("command") or ""))]
     else:
         return 0
+    if _nap.paused():
+        return 0
     reasons = []
     for path in paths:
         if path and (found := _errexit.file_findings(path)):
@@ -120,6 +124,16 @@ def cmd_lint(a: argparse.Namespace) -> int:
     for line in lines:
         print(line)
     return 1 if lines else 0
+
+
+def cmd_nap(_: argparse.Namespace) -> int:
+    """Run `nah nap all` in this terminal: nah asks the operator to confirm, and its signed nap pauses
+    nah's guards and hintguard's own rules for 10 minutes. `nah wake` ends both."""
+    try:
+        return subprocess.run([_nah.binary(), "nap", "all"], check=False).returncode
+    except (_nah.NahError, OSError) as e:
+        print(f"hintguard: {e}", file=sys.stderr)
+        return 1
 
 
 def cmd_hints(a: argparse.Namespace) -> int:
@@ -213,6 +227,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--all", action="store_true", help="with --staged: as git commit -a")
     s.add_argument("--cwd", default=".")
     s.set_defaults(fn=cmd_lint)
+    s = sub.add_parser("nap", help="pause nah and hintguard for 10 minutes (runs `nah nap all`; `nah wake` ends it)")
+    s.set_defaults(fn=cmd_nap)
     s = sub.add_parser("hints", help="list every rule with its hint")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_hints)
