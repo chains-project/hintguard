@@ -28,8 +28,9 @@ rewrite instruction for the agent.
 - **Detection.** [nah](https://github.com/manuelschipper/nah) decides, through `nah decide`. nah is a
   deterministic guard that parses each command into its effects. hintguard calls it unchanged and adds
   its own rules on the [tree-sitter-bash](https://github.com/tree-sitter/tree-sitter-bash) syntax tree
-  for what nah cannot see: nah's extension guards never receive commands with unresolved expansions,
-  such as `rm -rf $(dirname $T)`; nah has no notion of a wait that never ends, such as
+  for what nah cannot see: nah lets commands with unresolved expansions through,
+  such as `rm -rf $(dirname $T)`; nah does not see a secret-store read that prints the secret
+  (`secret-tool lookup`, `keyring get`, `nmcli -s`) unless its output is captured, redirected or hashed; nah has no notion of a wait that never ends, such as
   `while pgrep -f job.sh; do sleep 30; done` (`pgrep -f` matches the `sh -c` running it), nor of a
   `pkill -f job.sh` (or `kill $(pgrep -f job.sh)`) that kills that same shell. One rule reads the repository: before a `git commit`
   it runs `git submodule status` and denies a commit that would record a moved submodule checkout
@@ -42,7 +43,7 @@ rewrite instruction for the agent.
   `Write|Edit|MultiEdit` and Codex's `apply_patch`, which sends the agent back with the line numbers and the fix) and on the staged scripts of a
   `git commit` (rule `commit-shell-errexit`, which also covers scripts written through the shell). Without
   shellcheck on `PATH`, both are silent.
-- **Wording.** [`hintguard/hints.toml`](hintguard/hints.toml) has one hint per nah guard and per own rule:
+- **Wording.** [`hintguard/hints.toml`](hintguard/hints.toml) has one hint per nah rule and per own rule:
   a rewrite instruction, a short reason, and an example command that follows the hint.
 - **Output.** A deny is the standard PreToolUse JSON (`permissionDecision: deny`), which Claude Code and
   Codex both accept. When nothing fires, hintguard prints nothing.
@@ -51,7 +52,7 @@ rewrite instruction for the agent.
 
 [`tests/test_hints.py`](tests/test_hints.py) fails if a hint breaks any of these:
 
-- every rule that can deny has a hint, including every guard of the installed nah;
+- every rule that can deny has a hint, including every rule of the installed nah;
 - the rewrite starts with an imperative verb, the reason has at most 12 words, and the whole line fits
   in 200 characters;
 - no hint mentions a person: user, operator, approval, permission, manual steps;
@@ -60,18 +61,18 @@ rewrite instruction for the agent.
 - hintguard does not deny the example itself ([`tests/test_cli.py`](tests/test_cli.py)), so following a
   hint never leads to another deny.
 
-[`tests/test_corpus.py`](tests/test_corpus.py) replays nah's own block cases (5,562 in its default Linux
-context, minus those of the five disabled guards) and checks that each block comes out as one of our hints.
+[`tests/test_corpus.py`](tests/test_corpus.py) replays nah's own block cases (6,960 in its default Linux
+context, minus those of the ten rules hintguard turns off) and checks that each block comes out as one of our hints.
 
 ## Install
 
-Python 3.12 or later, and nah 1.8.0 on `PATH` (or in `~/.local/bin`, or named by `HINTGUARD_NAH`):
+Python 3.12 or later, and nah 2.0.0 on `PATH` (or in `~/.local/bin`, or named by `HINTGUARD_NAH`):
 
 ```console
 pip install hintguard
-curl -fsSLO https://github.com/manuelschipper/nah/releases/download/v1.8.0/nah-x86_64-unknown-linux-musl.tar.gz
+curl -fsSLO https://github.com/manuelschipper/nah/releases/download/v2.0.0/nah-x86_64-unknown-linux-musl.tar.gz
 tar -xzf nah-x86_64-unknown-linux-musl.tar.gz nah && install -m 755 nah ~/.local/bin/nah
-hintguard setup        # enable the nah guards hintguard expects (43 of 48)
+hintguard setup        # turn on the nah rules hintguard expects (50 of 60)
 ```
 
 Claude Code, `~/.claude/settings.json`:
@@ -101,13 +102,13 @@ hintguard lint-hook                         # PostToolUse hook: blocks a written
 hintguard lint FILE...                      # FILE: line N: message per SC2310 finding; exit 1 if any
 hintguard lint --staged [--all] [--cwd DIR] # the same for what a git commit would record (the index)
 hintguard hints [--json]                    # every rule with its hint
-hintguard setup [--dry-run]                 # align nah's guards, install hintguard's own; prints only what changed
+hintguard setup [--dry-run]                 # turn on nah's rules; prints what changed and any `nah rule off` to run
 hintguard stats [--since 7d] [--json]       # local usage: calls, denies per rule, what the agent did next
 hintguard nap                               # pause nah and hintguard for 10 minutes (runs nah nap all); nah wake ends it
 ```
 
 To let an agent through for a while, run `hintguard nap` in your own terminal: it runs `nah nap all`, which
-asks you to type `nap` and then pauses every nah guard for 10 minutes. hintguard's own rules and
+asks you to type `nap` and then pauses every nah rule for 10 minutes. hintguard's own rules and
 `lint-hook` pause for as long as that nap lasts, whoever started it. A plain `nah nap` pauses only
 nah's self-protection, so both keep denying. hintguard reads the nap from `~/.nah/nap.json` and checks
 its HMAC with `~/.nah/nap.key` ([format](https://github.com/manuelschipper/nah/pull/111)). An agent
@@ -127,18 +128,16 @@ cannot fully analyze, such as a script it does not model; `deadline`, its evalua
 
 ## Guard set
 
-All 48 nah guards except five that mostly flag routine agent work. On 10,000 real Claude Code Bash
-calls, they flagged pushes to `main` (`git-protected-push`), cleanup of temporary directories
-(`fs-outside-workspace-delete`), `git pull --rebase` (`git-history-rewrite`), branch deletion
-(`git-ref-delete`) and service restarts (`sys-service-stop`). On the same calls hintguard denies 1.6%.
-
-Plus one custom nah guard shipped in [`hintguard/guards/`](hintguard/guards/), which `hintguard setup`
-copies into `~/.nah/guards/` and enables (nah asks again after every change to its bytes):
-
-- `secrets-print` denies `secret-tool lookup|search`, `keyring get` and `nmcli -s`/`--show-secrets`
-  when the value would reach the agent's transcript, which is sent to the model provider. Output
-  captured in a variable, redirected to a file, or piped into a hash or `wc` passes. It follows nah's
-  data flow, so `echo "$(secret-tool lookup ...)"` is a known miss.
+All 60 nah rules except ten that mostly flag routine agent work. With every rule on, 10,430 real
+Claude Code Bash calls flagged writes nah reads as Git hook changes (`persistence/git-hook-write`),
+pushes to `main` (`remote-code/protected-branch-push`), cleanup of temporary and build directories
+(`machine/outside-home-delete`, `machine/outside-workspace-delete`,
+`machine/outside-workspace-delete-unknown-path`, `work/files-delete`), `git commit --amend` and
+`git pull --rebase` (`work/history-rewrite`), service restarts (`machine/system-services-stop`) and
+branch deletion (`work/branch-delete`, `remote-code/remote-ref-delete`). On the same calls nah with the
+other 50 blocks 0.96% (hintguard's own rules come on top). Turning a rule off needs the operator's
+terminal, so `hintguard setup` only turns rules on, and prints a `nah rule off` command for any of the
+ten that is on.
 
 ## Development
 
@@ -147,7 +146,7 @@ pip install -e '.[dev]'
 ruff check . && mypy hintguard && pytest
 ```
 
-Tests that need nah are skipped when it is not installed; CI installs nah 1.8.0.
+Tests that need nah are skipped when it is not installed; CI installs nah 2.0.0.
 
 Release: bump `version` in `pyproject.toml`, commit, then push a tag `v<version>`;
 [`publish.yml`](.github/workflows/publish.yml) publishes it to PyPI through a trusted publisher.

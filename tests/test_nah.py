@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from hintguard import _nah
 
-BLOCK = '{"policy_attributions": [{"name": "git-hard-reset"}]}'
+BLOCK = '{"policy_attributions": [{"name": "work/changes-discard"}]}'
 DELEGATE = '{"reason": "partial coverage"}'
 
 
@@ -40,7 +41,7 @@ INCOMPLETE = "nah: effinterp analysis is incomplete; only established effects we
 @pytest.mark.parametrize("stalls", [1, 2])
 def test_deadline_delegation_is_retried(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stalls: int) -> None:
     monkeypatch.setenv("HINTGUARD_NAH", str(fake_nah(tmp_path, stalls, DEADLINE)))
-    assert _nah.decide("git reset --hard", "/tmp") == (["git-hard-reset"], None)
+    assert _nah.decide("git reset --hard", "/tmp") == (["work/changes-discard"], None)
     assert runs(tmp_path) == stalls + 1
 
 
@@ -68,7 +69,7 @@ def test_deterministic_partial_is_not_retried(tmp_path: Path, monkeypatch: pytes
 
 def test_a_block_is_one_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HINTGUARD_NAH", str(fake_nah(tmp_path, 0, DEADLINE)))
-    assert _nah.decide("git reset --hard", "/tmp") == (["git-hard-reset"], None)
+    assert _nah.decide("git reset --hard", "/tmp") == (["work/changes-discard"], None)
     assert runs(tmp_path) == 1
 
 
@@ -95,3 +96,16 @@ def test_missing_nah_is_its_own_kind(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(_nah.NahError) as e:
         _nah.decide("ls", "/tmp")
     assert e.value.kind == "unrunnable"
+
+
+def test_rules_parses_nah_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    out = ("Built-in:\nwork: 2 of 3 rules on\n- [ ] work/branch-delete\n- [x] work/changes-discard\n"
+           "- [x] work/files-delete (changed)\nself: no permanent switch\n")
+    monkeypatch.setattr(_nah, "binary", lambda: "nah")
+    monkeypatch.setattr("hintguard._nah.subprocess.run", lambda *a, **k: SimpleNamespace(stdout=out))
+    assert _nah.rules() == {"work/branch-delete": False, "work/changes-discard": True, "work/files-delete": True}
+
+
+def test_attribution_name_is_the_rule_id() -> None:
+    assert _nah.attribution_name({"kind": "shipped", "name": "work/changes-discard"}) == "work/changes-discard"
+    assert _nah.attribution_name({"kind": "shipped"}) is None

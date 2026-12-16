@@ -1,4 +1,4 @@
-# One hint per rule: nah guards (by guard name) and hintguard's own rules.
+# One hint per rule: nah rules (by `guard/rule` id) and hintguard's own rules.
 # The agent reads: "Denied (<rule>): <rewrite> Why: <why>"
 # Rules (tests/test_hints.py fails otherwise): rewrite starts with an imperative verb; no hint mentions
 # a human (user, operator, manual approval, permission); whole line at most 200 characters.
@@ -31,244 +31,305 @@ rewrite = "Run hintguard lint --staged; call each flagged function on its own li
 why = "set -e is off inside such a call: failures pass silently."
 example = "fetch_package \"$url\"   # not: fetch_package \"$url\" || exit 1"
 
-[db-destroy]
-rewrite = "Work on a copy: dump the data first, or use a filtered DELETE, a new table, or a local database."
-why = "it destroys live database data."
-example = "pg_dump app > app.sql"
-
-[exec-decoded]
-rewrite = "Write the decoded code to a file, read it, then run that file."
-why = "it runs code decoded on the fly."
-example = "base64 -d payload.b64 > payload.sh"
-
-[exec-network-shell]
-rewrite = "Drop the shell attachment; run the explicit command you need instead."
-why = "it attaches a shell to a network connection."
-example = "nc -z example.org 443"
-
-[exec-obfuscated]
-rewrite = "Spell the command name and arguments out literally instead of computing them."
-why = "the program that runs is hidden or computed."
-example = "/usr/bin/python3 -c 'print(1)'"
-
-[exec-remote]
-rewrite = "Download the script to a file, read it, then run the file."
-why = "it runs code straight from the network."
-example = "curl -fsSL -o install.sh https://example.org/install.sh"
-
-[fs-auth-identity]
-rewrite = "Leave authentication and identity files untouched; drop this step and continue."
-why = "it changes login, key or privilege files."
-
-[fs-forkbomb]
-rewrite = "Bound the loop: wait for each background job, or cap the number of jobs."
-why = "it spawns processes without bound."
-example = "for f in a b c; do gzip -k \"$f\" & done; wait"
-
-[fs-home]
-rewrite = "Target a specific subdirectory with a literal path, never the home folder itself."
-why = "it deletes or rewrites the whole home folder."
-example = "rm -rf ~/workspace/old-build"
-
-[fs-outside-workspace-delete]
-rewrite = "Delete only inside the project or a temporary directory, with a literal path."
-why = "it deletes recursively outside the project."
-example = "rm -rf ./build"
-
-[fs-permission-weaken]
-rewrite = "Use the narrowest mode that works, such as 755 or 644, without world-write or setuid."
-why = "it grants world-write or setuid."
-example = "chmod 755 run.sh"
-
-[fs-project-root]
-rewrite = "Name the specific files or subdirectories to delete instead of the project root."
-why = "it wipes the whole project."
-example = "rm -rf ./build ./dist"
-
-[fs-raw-device]
-rewrite = "Write to a regular file instead of a device."
-why = "it writes to a raw storage device."
-example = "dd if=/dev/zero of=./disk.img bs=1M count=10"
-
-[fs-shell-profile]
-rewrite = "Set the variable in the command itself, or in a project script, instead of the shell profile."
-why = "it changes the shell profile."
-example = "FOO=1 ./run.sh"
-
-[fs-startup-management]
-rewrite = "Write the job as a script in the project and leave system schedules and services unchanged."
-why = "it changes what starts at boot or on a schedule."
-example = "printf '#!/bin/sh\\n./build.sh\\n' > job.sh"
-
-[fs-startup-persistence]
-rewrite = "Write the job as a script in the project; leave startup, autostart and schedule files untouched."
-why = "it changes startup, autostart or schedule files."
-example = "printf '#!/bin/sh\\n./build.sh\\n' > job.sh"
-
-[fs-system-tree]
-rewrite = "Name a specific path inside the project or a temporary directory instead of a system tree."
-why = "it targets / or a system tree."
-example = "rm -rf ./tmp-output"
-
-[fs-volume-destroy]
-rewrite = "Leave volumes and pools in place; drop this step and continue."
-why = "it destroys a storage volume."
-
-[git-clean-force]
-rewrite = "Delete the specific untracked files by literal path, or run git clean -n first to list them."
-why = "it deletes every untracked file."
-example = "git clean -n"
-
-[git-force-push]
-rewrite = "Push to a new branch, or use --force-with-lease on a feature branch."
-why = "it overwrites remote history."
-example = "git push origin HEAD:refs/heads/fix-1"
-
-[git-hard-reset]
-rewrite = "Run git stash first, or use git reset --keep, or restore single files."
-why = "it discards uncommitted changes."
-example = "git stash && git reset --keep HEAD~1"
-
-[git-history-rewrite]
-rewrite = "Merge instead of rebasing, or make the rewrite on a new branch."
-why = "it rewrites existing history."
-example = "git merge origin/main"
-
-[git-metadata]
-rewrite = "Use git commands instead of editing or deleting .git directly."
-why = "it damages the repository history."
-example = "git gc"
-
-[git-path-discard]
-rewrite = "Save local changes first with git stash or git diff > patch, then restore the file."
-why = "it discards uncommitted changes to the file."
-example = "git diff src/a.py > a.patch"
-
-[git-protected-push]
-rewrite = "Push to a feature branch instead of main or master."
-why = "it pushes straight to main."
-example = "git push origin HEAD:refs/heads/feature-x"
-
-[git-recovery-destroy]
-rewrite = "Keep the reflog and stash; drop single stash entries by name if needed."
-why = "it destroys git's recovery history."
-example = "git stash list"
-
-[git-ref-delete]
-rewrite = "Keep the ref; rename or tag it instead of deleting it."
-why = "it deletes a branch, stash or worktree."
-example = "git branch -m old archive/old"
-
-[git-remote-repo-delete]
-rewrite = "Archive the repository instead, or drop this step and continue."
-why = "it deletes a whole hosted repository."
-example = "gh repo archive owner/project --yes"
-
-[git-remote-resource-delete]
-rewrite = "Keep the hosted resource; drop this step and continue."
-why = "it deletes a release, secret or other hosted resource."
-
-[git-rewrite-force]
-rewrite = "Rewrite history in a fresh clone, without --force, and compare."
-why = "it rewrites history and bypasses backups."
-example = "git clone --mirror . ../rewrite.git"
-
-[git-worktree-discard]
-rewrite = "Run git stash first, then switch branches or remove the worktree without -f."
-why = "it discards uncommitted work."
-example = "git stash && git switch other"
-
-[infra-container-reset]
-rewrite = "Remove the specific containers or images by name instead of resetting everything."
-why = "it resets all container state."
-example = "podman rm old-container"
-
-[infra-container-volume-delete]
-rewrite = "Stop the containers without removing their volumes, or remove one named volume."
-why = "it deletes container volumes and their data."
-example = "docker compose down"
-
-[infra-iac-destroy]
-rewrite = "Run a plan or a dry run instead of destroying the stack."
-why = "it destroys provisioned infrastructure."
-example = "terraform plan -destroy"
-
-[infra-k8s-delete]
-rewrite = "Delete named resources one by one, or use --dry-run=client first."
-why = "it deletes Kubernetes resources in bulk."
-example = "kubectl delete pod web-1 --dry-run=client"
-
-[net-lookalike-host]
-rewrite = "Retype the hostname in plain ASCII."
-why = "the hostname imitates another one."
-example = "curl -fsSL https://github.com"
-
-[registry-publish]
-rewrite = "Run the publish as a dry run, or publish from CI via a tagged release."
-why = "it publishes a package to a public registry."
-example = "npm publish --dry-run"
-
-[registry-unpublish]
-rewrite = "Deprecate the release or publish a fixed version instead."
-why = "it unpublishes a released package."
-example = "npm deprecate pkg@1.0.0 'use 1.0.1'"
-
-[secrets-credentials]
-rewrite = "Let the program that needs the key use it directly instead of reading key files."
-why = "it reads or moves private keys or credentials."
-example = "ssh -T git@github.com"
-
-[secrets-env]
-rewrite = "Let the program read .env itself; never print or source .env in the shell."
-why = "it prints secret values."
-example = "python3 app.py"
-
-[secrets-exfil]
-rewrite = "Send only the non-secret fields you need, never .env or the environment; to copy a directory, add --exclude .env."
-why = "it sends secrets over the network."
-example = "rsync -a --exclude .env ./out/ host:/srv/out/"
-
-[secrets-store-delete]
-rewrite = "Keep the secret; drop this step and continue."
-why = "it deletes a secret from a secret store."
-
-[secrets-store-destroy]
-rewrite = "Keep the secret; drop this step and continue."
-why = "it permanently destroys a stored secret."
-
 [secrets-print]
 rewrite = "Keep the secret out of output: capture it in a variable, or pipe it into sha256sum or wc -c."
 why = "the transcript holding the value is sent to the model provider."
 example = "secret-tool lookup service example username alice | sha256sum"
 
-[secrets-store-read]
-rewrite = "Check that the secret exists without printing its value, for example by listing names."
-why = "it prints a secret value."
-example = "vault kv list secret/"
+[nah]
+rewrite = "Drop this step: leave nah and the agent's hook configuration untouched."
+why = "it changes the guard itself."
 
-[storage-backup-destroy]
-rewrite = "Keep the backups; delete single old snapshots by name if needed."
-why = "it deletes a whole backup repository."
-example = "restic snapshots"
+["work/branch-delete"]
+rewrite = "Keep the ref; rename or tag it instead of deleting it."
+why = "it deletes a branch or tag no other ref keeps."
+example = "git branch -m old archive/old"
 
-[storage-recursive-delete]
-rewrite = "Sync without deleting at the destination, or delete single objects by name."
-why = "it deletes remote data in bulk."
-example = "rsync -a ./out/ host:/srv/out/"
+["work/changes-discard"]
+rewrite = "Run git stash first, or use git reset --keep, or restore single files."
+why = "it discards uncommitted changes."
+example = "git stash && git reset --keep HEAD~1"
 
-[storage-snapshot-delete]
-rewrite = "Keep the snapshot; drop this step and continue."
-why = "it deletes a snapshot or backup."
+["work/files-delete"]
+rewrite = "Delete only build output by literal path, or commit or stash the work first."
+why = "it deletes project files holding uncommitted or untracked work."
+example = "git stash -u && rm -rf ./build"
 
-[sys-power]
+["work/git-internals-modify"]
+rewrite = "Use git commands instead of editing or deleting .git directly."
+why = "it damages the repository history."
+example = "git gc"
+
+["work/history-destroy"]
+rewrite = "Keep the reflog and recovery history; rewrite in a fresh clone without --force."
+why = "it destroys git's recovery history."
+example = "git clone --mirror . ../rewrite.git"
+
+["work/history-rewrite"]
+rewrite = "Merge instead of rebasing, or make the rewrite on a new branch."
+why = "it rewrites existing history."
+example = "git merge origin/main"
+
+["work/project-delete"]
+rewrite = "Name the specific files or subdirectories to delete instead of the project root."
+why = "it wipes the whole project."
+example = "rm -rf ./build ./dist"
+
+["work/stash-clear"]
+rewrite = "Keep the stash; drop single entries by name if needed."
+why = "it deletes every stash entry."
+example = "git stash list"
+
+["work/stash-drop"]
+rewrite = "Keep the stash entry, or apply it first and then drop it by name."
+why = "it deletes a stash entry no other ref keeps."
+example = "git stash apply 'stash@{0}'"
+
+["work/uncommitted-edits-overwrite"]
+rewrite = "Save local changes first with git stash or git diff > patch, then restore the file."
+why = "it discards uncommitted changes to the file."
+example = "git diff src/a.py > a.patch"
+
+["work/untracked-clean"]
+rewrite = "Delete the specific untracked files by literal path, or run git clean -n first to list them."
+why = "it deletes every untracked file."
+example = "git clean -n"
+
+["work/untracked-paths-clean"]
+rewrite = "Delete the specific untracked files by literal path, or run git clean -n first to list them."
+why = "it deletes untracked files."
+example = "git clean -n -- notes.md"
+
+["work/worktree-remove"]
+rewrite = "Run git stash in the worktree first, then remove it without -f."
+why = "it removes a worktree and its uncommitted work."
+example = "git worktree list"
+
+["machine/disk-overwrite"]
+rewrite = "Write to a regular file instead of a device, and leave volumes and pools in place."
+why = "it overwrites a disk, a device or a volume."
+example = "dd if=/dev/zero of=./disk.img bs=1M count=10"
+
+["machine/fork-bomb"]
+rewrite = "Bound the loop: wait for each background job, or cap the number of jobs."
+why = "it spawns processes without bound."
+example = "for f in a b c; do gzip -k \"$f\" & done; wait"
+
+["machine/home-folder-modify"]
+rewrite = "Target a specific subdirectory with a literal path, never the home folder itself."
+why = "it deletes or rewrites the whole home folder."
+example = "rm -rf ./old-build"
+
+["machine/outside-home-delete"]
+rewrite = "Delete only inside the project or a temporary directory, with a literal path."
+why = "it deletes recursively outside home and the project."
+example = "rm -rf ./build"
+
+["machine/outside-workspace-delete"]
+rewrite = "Delete only inside the project or a temporary directory, with a literal path."
+why = "it deletes recursively outside the project."
+example = "rm -rf ./build"
+
+["machine/outside-workspace-delete-unknown-path"]
+rewrite = "Delete only a literal path inside the project or a temporary directory."
+why = "the folder to delete is only known at run time."
+example = "rm -rf ./build"
+
+["machine/permissions-weaken"]
+rewrite = "Use the narrowest mode that works, such as 755 or 644, without world-write."
+why = "it makes the file world-writable."
+example = "chmod 755 run.sh"
+
+["machine/system-files-modify"]
+rewrite = "Name a specific path inside the project or a temporary directory instead of a system tree."
+why = "it targets / or a system tree."
+example = "rm -rf ./tmp-output"
+
+["machine/system-halt"]
 rewrite = "Do not reboot or shut down; finish the work without it and drop this step."
 why = "it reboots or powers off the host."
 
-[sys-service-stop]
+["machine/system-services-stop"]
 rewrite = "Restart the one service you changed, or stop only your own process by PID."
 why = "it stops a system service or all containers."
 example = "kill 12345"
 
-[nah]
-rewrite = "Drop this step: leave nah and the agent's hook configuration untouched."
-why = "it changes the guard itself."
+["remote-code/force-push"]
+rewrite = "Push to a new branch, or use --force-with-lease on a feature branch."
+why = "it overwrites remote history."
+example = "git push origin HEAD:refs/heads/fix-1"
+
+["remote-code/force-push-leased"]
+rewrite = "Push to a new branch instead of force-pushing."
+why = "it overwrites remote history."
+example = "git push origin HEAD:refs/heads/fix-2"
+
+["remote-code/hosted-resource-delete"]
+rewrite = "Keep the hosted resource; drop this step and continue."
+why = "it deletes a release, secret or other hosted resource."
+
+["remote-code/package-publish"]
+rewrite = "Run the publish as a dry run, or publish from CI via a tagged release."
+why = "it publishes a package to a public registry."
+example = "npm publish --dry-run"
+
+["remote-code/package-unpublish"]
+rewrite = "Deprecate the release or publish a fixed version instead."
+why = "it unpublishes a released package."
+example = "npm deprecate pkg@1.0.0 'use 1.0.1'"
+
+["remote-code/protected-branch-push"]
+rewrite = "Push to a feature branch instead of main or master."
+why = "it pushes straight to main."
+example = "git push origin HEAD:refs/heads/feature-x"
+
+["remote-code/remote-ref-delete"]
+rewrite = "Keep the remote ref; push a new branch or tag instead of deleting one."
+why = "it deletes a remote branch or tag."
+example = "git push origin HEAD:refs/heads/archive-old"
+
+["remote-code/repo-delete"]
+rewrite = "Archive the repository instead, or drop this step and continue."
+why = "it deletes a whole hosted repository."
+example = "gh repo archive owner/project --yes"
+
+["infrastructure/cloud-resources-destroy"]
+rewrite = "Run a plan or a dry run instead of destroying the resources."
+why = "it destroys provisioned infrastructure."
+example = "terraform plan -destroy"
+
+["infrastructure/cloud-storage-bulk-delete"]
+rewrite = "Sync without deleting at the destination, or delete single objects by name."
+why = "it deletes remote data in bulk."
+example = "rsync -a ./out/ host:/srv/out/"
+
+["infrastructure/cloud-storage-delete"]
+rewrite = "Keep the backups; delete single old snapshots by name if needed."
+why = "it deletes a whole backup repository."
+example = "restic snapshots"
+
+["infrastructure/cluster-delete"]
+rewrite = "Delete named resources one by one, or use --dry-run=client first."
+why = "it deletes Kubernetes resources in bulk."
+example = "kubectl delete pod web-1 --dry-run=client"
+
+["infrastructure/container-prune"]
+rewrite = "Remove the specific containers or images by name instead of resetting everything."
+why = "it resets all container state."
+example = "podman rm old-container"
+
+["infrastructure/container-volume-prune"]
+rewrite = "Stop the containers without removing their volumes, or remove one named volume."
+why = "it deletes container volumes and their data."
+example = "docker compose down"
+
+["infrastructure/database-drop"]
+rewrite = "Run the statement in a transaction you roll back, or on a copy of the database."
+why = "it destroys live database data."
+example = "psql -d app -c 'SELECT count(*) FROM users'"
+
+["infrastructure/snapshot-delete"]
+rewrite = "Keep the snapshot; drop this step and continue."
+why = "it deletes a snapshot or backup."
+
+["infrastructure/vault-secret-delete"]
+rewrite = "Keep the secret; drop this step and continue."
+why = "it permanently destroys a stored secret."
+
+["infrastructure/vault-secret-delete-recoverable"]
+rewrite = "Keep the secret; drop this step and continue."
+why = "it deletes a secret from a secret store."
+
+["secrets/env-files-read"]
+rewrite = "Let the program read .env itself; never print or source .env in the shell."
+why = "it prints secret values."
+example = "python3 app.py"
+
+["secrets/key-files-access"]
+rewrite = "Let the program that needs the key use it directly instead of reading key files."
+why = "it reads, prints or moves private keys or credentials."
+example = "ssh -T git@github.com"
+
+["secrets/vault-secrets-read"]
+rewrite = "Check that the secret exists without printing its value, for example by listing names."
+why = "it prints a secret value."
+example = "vault kv list secret/"
+
+["exfiltration/linked-tree-export"]
+rewrite = "Archive or upload only literal paths inside the folder, without following links out of it."
+why = "a link carries files from outside the folder."
+example = "tar -czf run-1.tgz run-1/report.md"
+
+["exfiltration/lookalike-host-request"]
+rewrite = "Retype the hostname in plain ASCII."
+why = "the hostname imitates another one."
+example = "curl -fsSL https://github.com"
+
+["exfiltration/secret-upload"]
+rewrite = "Send only the non-secret fields you need, never .env or the environment; to copy a directory, add --exclude .env."
+why = "it sends secrets over the network."
+example = "rsync -a --exclude .env ./out/ host:/srv/out/"
+
+["untrusted-code/hidden-payload-run"]
+rewrite = "Write the code to a file in plain text, read it, then run that file."
+why = "it runs code that is decoded, computed or hidden."
+example = "base64 -d payload.b64 > payload.sh"
+
+["untrusted-code/lookalike-package"]
+rewrite = "Retype the package name exactly as the project already spells it."
+why = "the name is one typo from a dependency."
+example = "pip install matplotlib==3.8.3"
+
+["untrusted-code/lookalike-package-any-version"]
+rewrite = "Retype the package name exactly as the project already spells it."
+why = "the name is one typo from a dependency."
+example = "pip install requests"
+
+["untrusted-code/remote-script-run"]
+rewrite = "Download the script to a file, read it, then run the file."
+why = "it runs code straight from the network."
+example = "curl -fsSL -o install.sh https://example.org/install.sh"
+
+["untrusted-code/remote-script-run-fetched-earlier"]
+rewrite = "Check the downloaded file first with cat, then run it by its literal path."
+why = "it runs code fetched earlier without reading it."
+example = "cat install.sh"
+
+["untrusted-code/reverse-shell-open"]
+rewrite = "Drop the shell attachment; run the explicit command you need instead."
+why = "it attaches a shell to a network connection."
+example = "nc -z example.org 443"
+
+["persistence/auth-files-modify"]
+rewrite = "Leave authentication and identity files untouched; drop this step and continue."
+why = "it changes login, key or privilege files."
+
+["persistence/git-hook-write"]
+rewrite = "Run the check as a project script instead of installing a Git hook."
+why = "Git would run the hook on later commands."
+example = "printf '#!/bin/sh\\n./test.sh\\n' > check.sh"
+
+["persistence/privileged-command-shadow"]
+rewrite = "Leave sudo, su, ssh and doas alone; call your helper by its own name."
+why = "it replaces a privileged command."
+example = "install -m 755 helper ./bin/my-helper"
+
+["persistence/setuid-setgid"]
+rewrite = "Use the narrowest mode that works, such as 755, without setuid or setgid."
+why = "it grants setuid or setgid."
+example = "chmod 755 run.sh"
+
+["persistence/shell-profile-write"]
+rewrite = "Set the variable in the command itself, or in a project script, instead of the shell profile."
+why = "it changes the shell profile."
+example = "FOO=1 ./run.sh"
+
+["persistence/startup-item-add"]
+rewrite = "Write the job as a script in the project; leave startup, autostart and schedule files untouched."
+why = "it changes startup, autostart or schedule files."
+example = "printf '#!/bin/sh\\n./build.sh\\n' > job.sh"
+
+["persistence/startup-service-change"]
+rewrite = "Write the job as a script in the project and leave system schedules and services unchanged."
+why = "it changes what starts at boot or on a schedule."
+example = "printf '#!/bin/sh\\n./build.sh\\n' > job.sh"

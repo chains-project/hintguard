@@ -1,7 +1,7 @@
 """Replay nah's own block cases (tests/data/nah-corpus) through hintguard.
 
-Whatever nah blocks must come out as one of our hints: no unknown guard name, no crash, no
-operator talk. Cases of the guards hintguard disables are skipped.
+Whatever nah blocks must come out as one of our hints: no unknown rule name, no crash, no
+operator talk. Cases of the rules hintguard turns off are skipped.
 """
 from __future__ import annotations
 
@@ -36,5 +36,5 @@ def test_every_nah_block_becomes_our_hint(monkeypatch: pytest.MonkeyPatch) -> No
             blocked += 1
             assert _cli.reason(hints).split(" Also:")[0] in lines
             assert len(_cli.reason(hints)) <= MAX_LEN
-    # nah v1.8.0 against its own corpus (commit 5d6858a), run outside its test fixtures: most still block.
+    # nah v2.0.0 against its own corpus (commit 4b6e2900), run outside its test fixtures: most still block.
     assert blocked / len(cases) > 0.8, f"{blocked}/{len(cases)}"

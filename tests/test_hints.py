@@ -31,13 +31,13 @@ def test_every_own_rule_has_a_hint() -> None:
     assert set(_rules.RULES) <= set(table())
 
 
-def test_every_nah_guard_in_the_corpus_has_a_hint() -> None:
+def test_every_nah_rule_in_the_corpus_has_a_hint() -> None:
     assert corpus_guards() - set(table()) == set()
 
 
 @pytest.mark.skipif(not shutil.which("nah"), reason="nah not installed")
-def test_every_live_nah_guard_has_a_hint() -> None:
-    assert set(_nah.guards()) - set(table()) == set()
+def test_every_live_nah_rule_has_a_hint() -> None:
+    assert set(_nah.rules()) - set(table()) == set()
 
 
 @pytest.mark.parametrize("h", table().values(), ids=lambda h: h.rule)

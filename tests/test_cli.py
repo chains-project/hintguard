@@ -34,7 +34,7 @@ def test_hook_denies_with_one_hint_line(monkeypatch, capsys) -> None:  # type: i
     assert code == 0 and err == ""
     h = json.loads(out)["hookSpecificOutput"]
     assert h["permissionDecision"] == "deny"
-    assert h["permissionDecisionReason"] == table()["git-hard-reset"].line()
+    assert h["permissionDecisionReason"] == table()["work/changes-discard"].line()
 
 
 @needs_nah

@@ -10,8 +10,6 @@ import subprocess
 import sys
 import time
 from importlib.metadata import version
-from importlib.resources import files
-from pathlib import Path
 
 from . import _errexit, _log, _nah, _nap, _rules
 from ._hints import MAX_LEN, Hint, hint, table
@@ -163,49 +161,22 @@ def cmd_stats(a: argparse.Namespace) -> int:
     return 0
 
 
-NAH_GUARDS = Path.home() / ".nah" / "guards"
-
-
-def install_guards(dest: Path, dry_run: bool) -> list[str]:
-    """Copy each custom guard shipped in hintguard/guards/ into nah's user guard directory.
-    Returns the names whose bytes changed (new or updated): nah needs them enabled again."""
-    changed = []
-    for bundle in sorted(files("hintguard").joinpath("guards").iterdir(), key=lambda b: b.name):
-        if not bundle.is_dir():
-            continue
-        target = dest / bundle.name
-        sources = {f.name: f.read_bytes() for f in bundle.iterdir() if f.is_file()}
-        if all((target / n).is_file() and (target / n).read_bytes() == b for n, b in sources.items()):
-            continue
-        changed.append(bundle.name)
-        if dry_run:
-            continue
-        target.mkdir(parents=True, exist_ok=True)
-        for n, b in sources.items():
-            (target / n).write_bytes(b)
-            (target / n).chmod(0o700 if n == "run" else 0o600)
-    return changed
-
-
 def cmd_setup(a: argparse.Namespace) -> int:
-    """Enable every nah guard except DISABLED, install and enable hintguard's own guards;
-    print only what changed."""
+    """Turn on every nah rule except DISABLED; print only what changed. A DISABLED rule that is on
+    needs the operator: print the command to run in a terminal, and exit 1."""
     suffix = " (dry run)" if a.dry_run else ""
-    for name, on in _nah.guards().items():
-        want = name not in _nah.DISABLED
-        if on != want:
+    left = []
+    for name, on in _nah.rules().items():
+        if name in _nah.DISABLED:
+            if on:
+                left.append(name)
+        elif not on:
             if not a.dry_run:
-                _nah.set_guard(name, want)
-            print(f"{'enabled' if want else 'disabled'} {name}{suffix}")
-    for name in install_guards(NAH_GUARDS, a.dry_run):
-        print(f"installed {name}{suffix}")
-    status = _nah.custom_guards()
-    for bundle in files("hintguard").joinpath("guards").iterdir():
-        if bundle.is_dir() and status.get(bundle.name) != "active":
-            if not a.dry_run:
-                _nah.set_guard(bundle.name, True)
-            print(f"enabled {bundle.name}{suffix}")
-    return 0
+                _nah.rule_on(name)
+            print(f"turned {name} on{suffix}")
+    for name in left:
+        print(f"run in a terminal: nah rule off {name}")
+    return 1 if left else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -236,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--since", default="7d", help="window, e.g. 12h, 7d, 2w (default 7d)")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_stats)
-    s = sub.add_parser("setup", help="enable the nah guards hintguard expects")
+    s = sub.add_parser("setup", help="turn on the nah rules hintguard expects")
     s.add_argument("--dry-run", action="store_true")
     s.set_defaults(fn=cmd_setup)
     a = p.parse_args(argv)

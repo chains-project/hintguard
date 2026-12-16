@@ -1,7 +1,8 @@
 """hintguard's own static rules, on the tree-sitter-bash syntax tree.
 
-They cover what nah cannot see: its custom guards never receive commands with unresolved expansions,
-it has no notion of a wait that can never end or of a pkill that kills its own shell, and it never
+They cover what nah cannot see: it lets commands with unresolved expansions through (`rm -rf $(…)`),
+it has no notion of a wait that can never end or of a pkill that kills its own shell, nor of a command
+that prints a secret from a secret store into the agent's transcript, and it never
 looks at the repository a `git commit` runs in (submodule pointers, via `git submodule status`; shell
 scripts that switch off `set -e`, via shellcheck, see _errexit).
 """
@@ -10,7 +11,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -218,8 +219,56 @@ def pkill_self_match(tree_root: Node) -> bool:
     return self_matching_pkill(_text(tree_root), tree_root) is not None
 
 
+# Programs that read stored secrets, and whether a call prints one (its arguments, as literal text).
+_SECRET_READERS: dict[str, Callable[[list[str]], bool]] = {
+    "secret-tool": lambda a: bool(a) and a[0] in ("lookup", "search"),
+    "keyring": lambda a: "get" in a,
+    "nmcli": lambda a: any(x == "-s" or x.startswith(("--show-s", "-show-s")) for x in a),
+}
+# A pipe into one of these shows no value.
+_DIGESTS = {"sha256sum", "sha1sum", "sha512sum", "md5sum", "b2sum", "cksum", "wc"}
+
+
+def _redirects_stdout(redirect: Node) -> bool:
+    """`> f`, `>> f`, `1> f`, `&> f`, `>| f`: stdout goes to a file, not to the transcript."""
+    if redirect.type != "file_redirect":
+        return False
+    head = "".join(_text(c) for c in redirect.children[:-1])
+    return re.fullmatch(r"1?(>>?|>\|)|&>>?", head) is not None
+
+
+def _output_kept(cmd: Node) -> bool:
+    """Whether the command's stdout is captured, redirected, or digested before it can reach the transcript."""
+    node = cmd
+    while node.parent is not None:
+        parent = node.parent
+        if node.type == "command_substitution":
+            return True
+        if (parent.type == "redirected_statement" and node == parent.child_by_field_name("body")
+                and any(_redirects_stdout(r) for r in parent.children_by_field_name("redirect"))):
+            return True
+        if parent.type == "pipeline":
+            later = [c for c in parent.children if c.start_byte > node.start_byte and c.type == "command"]
+            return any(_program(c) in _DIGESTS for c in later)
+        node = parent
+    return False
+
+
+def secrets_print(tree_root: Node) -> bool:
+    """A secret-tool lookup|search, keyring get or nmcli -s whose output is neither captured,
+    redirected, nor piped into a hash or count: it would print the secret into the transcript."""
+    for cmd in _walk(tree_root):
+        if cmd.type != "command":
+            continue
+        for program, prints in _SECRET_READERS.items():
+            args = _command_args(cmd, program)
+            if args is not None and prints([_text(a) for a in args]) and not _output_kept(cmd):
+                return True
+    return False
+
+
 RULES = {"rm-unresolvable": rm_unresolvable, "pgrep-self-match": pgrep_self_match,
-         "pkill-self-match": pkill_self_match}
+         "pkill-self-match": pkill_self_match, "secrets-print": secrets_print}
 
 
 # --- Rules that read the repository the command runs in (they need its working directory). ---
