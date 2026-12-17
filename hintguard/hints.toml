@@ -290,6 +290,11 @@ rewrite = "Download the script to a file, read it, then run the file."
 why = "it runs code straight from the network."
 example = "curl -fsSL -o install.sh https://example.org/install.sh"
 
+["ssh-remote-splice"]
+rewrite = "Run the job in one remote shell, or pass values on stdin: printf '%s\\n' \"$v\" | ssh HOST 'read -r v; cmd \"$v\"'."
+why = "a value spliced into an ssh command runs as code."
+example = "ssh host 'ls | while read -r f; do grep x \"$f\"; done'"
+
 ["untrusted-code/remote-script-run-fetched-earlier"]
 rewrite = "Check the downloaded file first with cat, then run it by its literal path."
 why = "it runs code fetched earlier without reading it."

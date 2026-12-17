@@ -11,7 +11,7 @@ import sys
 import time
 from importlib.metadata import version
 
-from . import _errexit, _log, _nah, _nap, _rules
+from . import _errexit, _log, _nah, _nap, _rules, _ssh
 from ._hints import MAX_LEN, Hint, hint, table
 
 # Tools whose input `command` runs in a shell: Bash, and Monitor (a background shell watch).
@@ -35,6 +35,7 @@ def verdict_full(command: str, cwd: str) -> tuple[list[Hint], str | None, str | 
     error = error_kind = partial = None
     try:
         guards, partial = _nah.decide(command, cwd)
+        guards = _ssh.refine(command, cwd, guards)
         rules += [g for g in guards if g not in rules]
     except _nah.NahError as e:
         error, error_kind = str(e), e.kind

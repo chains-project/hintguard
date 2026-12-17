@@ -45,6 +45,12 @@ rewrite instruction for the agent.
   shellcheck on `PATH`, both are silent.
 - **Wording.** [`hintguard/hints.toml`](hintguard/hints.toml) has one hint per nah rule and per own rule:
   a rewrite instruction, a short reason, and an example command that follows the hint.
+- **Values spliced into an ssh command.** nah reads ssh's output as a download and the remote command
+  as code, so `ssh h ls | while read f; do ssh h "grep x $f"; done` is denied as
+  `untrusted-code/remote-script-run` (and `reverse-shell-open`): the host's file names are parsed by its
+  shell. "Download the script and read it" does not fit that, so hintguard asks nah again with each local
+  expansion in an ssh remote command made literal; when the deny goes away, it is reported as
+  `ssh-remote-splice`, whose hint runs the job in one remote shell or passes values on stdin.
 - **Output.** A deny is the standard PreToolUse JSON (`permissionDecision: deny`), which Claude Code and
   Codex both accept. When nothing fires, hintguard prints nothing.
 
