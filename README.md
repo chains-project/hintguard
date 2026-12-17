@@ -154,8 +154,10 @@ ruff check . && mypy hintguard && pytest
 
 Tests that need nah are skipped when it is not installed; CI installs nah 2.0.0.
 
-Release: bump `version` in `pyproject.toml`, commit, then push a tag `v<version>`;
-[`publish.yml`](.github/workflows/publish.yml) publishes it to PyPI through a trusted publisher.
+Release: every commit pushed to `main` is published to PyPI once CI passes on it
+([`publish.yml`](.github/workflows/publish.yml), through a trusted publisher). The version comes from
+git: `0.6.1` on the commit tagged `v0.6.1`, `0.6.1.postN` on the Nth commit after it. For a new minor
+or major version, push a tag `v<version>` on a commit of `main`.
 
 ## License
 
