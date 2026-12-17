@@ -81,9 +81,9 @@ why = "it deletes every stash entry."
 example = "git stash list"
 
 ["work/stash-drop"]
-rewrite = "Keep the stash entry, or apply it first and then drop it by name."
+rewrite = "Run git stash pop on the entry instead: it drops it only once applied, a no-op if its changes already landed."
 why = "it deletes a stash entry no other ref keeps."
-example = "git stash apply 'stash@{0}'"
+example = "git stash pop 'stash@{0}'"
 
 ["work/uncommitted-edits-overwrite"]
 rewrite = "Save local changes first with git stash or git diff > patch, then restore the file."
