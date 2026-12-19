@@ -124,7 +124,7 @@ def cmd_plugins(a: argparse.Namespace) -> int:
     if a.json:
         print(json.dumps(rows))
     for r in [] if a.json else rows:
-        rules = r["rules"] + r["repo_rules"] + r["file_rules"]
+        rules = list(dict.fromkeys(r["rules"] + r["repo_rules"] + r["file_rules"]))
         print(f"{r['name']} ({r['module']}): {', '.join(rules) or 'no rules'}"
               + (f"; {r['nested_scripts']} nested-script extractor(s)" if r["nested_scripts"] else ""))
     return 0
