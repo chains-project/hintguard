@@ -18,7 +18,7 @@ from typing import NamedTuple
 import tree_sitter_bash
 from tree_sitter import Language, Node, Parser
 
-from . import _errexit
+from . import _errexit, _plugins
 
 _PARSER = Parser(Language(tree_sitter_bash.language()))
 
@@ -269,10 +269,10 @@ def secrets_print(tree_root: Node) -> bool:
 
 # A recursive search from `/` reads every file of every mounted filesystem. On a spinning disk it
 # starves the host for as long as it runs, and run through a remote shell it outlives the request
-# that started it (2026-12-19: an agent's `grep -rls … / --include=*.py`, sent through gnshell, held
-# rootmab's disk for 41 minutes). Seen locally, inside `bash -c '…'`, in an ssh remote command, and
-# in the string arguments of a `*shell` runner (gnshell.py). Not seen: a path that is only known at
-# run time (`grep -r x $ROOT`), and searches fed paths by xargs.
+# that started it. Seen locally, inside `bash -c '…'`, in an ssh remote command, in a heredoc or
+# herestring a shell runs, and in what a plugin's NESTED_SCRIPTS extracts (a site's remote-shell
+# runner). Not seen: a path that is only known at run time (`grep -r x $ROOT`), and searches fed paths
+# by xargs.
 _WHOLE_DISK = {"/", "/*", "/.", "//", "/./"}
 _SEARCHERS = {"rg", "ag", "ack", "ack-grep", "fd", "fdfind", "find", "du", "tree", "rgrep"}
 _GREPS = {"grep", "egrep", "fgrep", "rgrep"}
@@ -378,8 +378,7 @@ def _stdin_scripts(cmd: Node) -> Iterator[str]:
 
 def _nested_scripts(cmd: Node) -> Iterator[str]:
     """Scripts this command hands to another shell: `bash -c '…'`, an ssh remote command, a heredoc
-    or herestring a shell reads as its script, and the string arguments of a remote-shell runner
-    such as gnshell.py."""
+    or herestring a shell reads as its script, and whatever a plugin's NESTED_SCRIPTS extracts."""
     yield from _shell_c_scripts(cmd)
     yield from _stdin_scripts(cmd)
     if (args := _command_args(cmd, "ssh")) is not None:
@@ -387,14 +386,9 @@ def _nested_scripts(cmd: Node) -> Iterator[str]:
         words = [_unquote(w) for w in _remote_words(args)]
         if words and all(w is not None for w in words):
             yield " ".join(w for w in words if w is not None)
-    program = _program(cmd)
-    runner = program.removesuffix(".py").endswith("shell")
-    if not runner and program in ("python", "python3", "uv"):
-        runner = any(_text(a).removesuffix(".py").endswith("shell") for a in cmd.children_by_field_name("argument"))
-    if runner:
-        for arg in cmd.children_by_field_name("argument"):
-            if arg.type in ("raw_string", "string") and (text := _unquote(arg)):
-                yield text
+    for plugin in _plugins.plugins():
+        for extract in plugin.nested:
+            yield from _plugins.safe(f"{plugin.name} nested scripts", _plugins.listed, extract, cmd) or []
 
 
 def search_whole_disk(tree_root: Node, depth: int = 0) -> bool:
@@ -580,9 +574,20 @@ REPO_RULES = {"submodule-drift": submodule_drift, "commit-shell-errexit": commit
 
 
 def check(command: str, cwd: str | None = None) -> list[str]:
-    """Names of the own rules the command breaks, in table order; repository rules only with a cwd."""
+    """Names of the rules the command breaks: hintguard's own in table order, then each plugin's;
+    repository rules only with a cwd."""
     root = _PARSER.parse(command.encode()).root_node
     names = [name for name, rule in RULES.items() if rule(root)]
+    plugins = _plugins.plugins()
+    names += [name for p in plugins for name, rule in p.rules.items() if _plugins.safe(name, rule, root)]
     if cwd is not None:
         names += [name for name, rule in REPO_RULES.items() if rule(root, cwd)]
-    return names
+        names += [name for p in plugins for name, rule in p.repo_rules.items()
+                  if _plugins.safe(name, rule, root, cwd)]
+    return list(dict.fromkeys(names))
+
+
+def check_files(written: dict[str, str]) -> list[str]:
+    """Names of the plugin file rules that a write of {path: text} breaks (hintguard has none of its own)."""
+    return list(dict.fromkeys(name for p in _plugins.plugins() for name, rule in p.file_rules.items()
+                              for path, text in written.items() if _plugins.safe(name, rule, path, text)))

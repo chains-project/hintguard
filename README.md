@@ -33,9 +33,8 @@ rewrite instruction for the agent.
   (`secret-tool lookup`, `keyring get`, `nmcli -s`) unless its output is captured, redirected or hashed; nah has no notion of a wait that never ends, such as
   `while pgrep -f job.sh; do sleep 30; done` (`pgrep -f` matches the `sh -c` running it), nor of a
   `pkill -f job.sh` (or `kill $(pgrep -f job.sh)`) that kills that same shell; nor of a recursive search
-  from `/` (`grep -r x /`, `find /`, `du -sh /*`, also inside `bash -c`, an ssh remote command, a
-  heredoc or herestring a shell reads as its script (`ssh host 'sudo bash -s' <<EOF`), or a
-  `*shell` runner such as gnshell.py), which reads the whole disk and starves the host. One rule reads the repository: before a `git commit`
+  from `/` (`grep -r x /`, `find /`, `du -sh /*`, also inside `bash -c`, an ssh remote command, or a
+  heredoc or herestring a shell reads as its script, `ssh host 'sudo bash -s' <<EOF`), which reads the whole disk and starves the host. One rule reads the repository: before a `git commit`
   it runs `git submodule status` and denies a commit that would record a moved submodule checkout
   (`commit -a`, `add -A`) or the pointer deletion of a lost submodule directory still in `.gitmodules`.
   Another denies a `git commit` that records a shell script switching off `set -e` (see below).
@@ -108,6 +107,8 @@ Codex, `~/.codex/hooks.json` (matcher `Bash`). Then trust the hook once in Codex
 hintguard check CMD [--cwd DIR] [--json]   # dry-run one command: the deny line, or nothing
 hintguard hook                              # PreToolUse hook: hook JSON on stdin, deny JSON on stdout
 hintguard lint-hook                         # PostToolUse hook: blocks a written script that switches off set -e
+hintguard check-write PATH < TEXT [--json]  # dry-run writing TEXT to PATH against the plugins' file rules
+hintguard plugins [--json]                  # the installed rule plugins; nothing when there is none
 hintguard lint FILE...                      # FILE: line N: message per SC2310 finding; exit 1 if any
 hintguard lint --staged [--all] [--cwd DIR] # the same for what a git commit would record (the index)
 hintguard hints [--json]                    # every rule with its hint
@@ -134,6 +135,31 @@ overrides): time, session and tool-call ids, rules, latency, how nah failed (`er
 `timeout`, `exit`), and why it checked only partially (`partial_cause`: `incomplete`, a command it
 cannot fully analyze, such as a script it does not model; `deadline`, its evaluation deadline ran out).
 `hintguard stats` counts both. The command text is never logged.
+
+## Rule plugins
+
+Rules that only make sense on your machines (your hosts, your remote-shell tools, your secret
+layout) go in a separate package, a plugin, not in hintguard. It registers a module under the entry
+point group `hintguard.rules` and is installed into hintguard's environment
+(`uv tool install hintguard --with ./my-rules`); hintguard then runs its rules in the same hook, with
+the same hint format, log, `stats` and nap. Plugins only add denies: a command runs when no rule of
+nah, hintguard or any plugin denies it. The module may define:
+
+- `RULES = {name: fn(tree_root) -> bool}`, run on every shell command (tree-sitter-bash tree);
+- `REPO_RULES = {name: fn(tree_root, cwd) -> bool}`, run when the working directory is known;
+- `FILE_RULES = {name: fn(path, text) -> bool}`, run on every file a tool call writes: Claude Code's
+  Write, Edit, MultiEdit, NotebookEdit, Codex's apply_patch (add them to the PreToolUse matcher);
+- `NESTED_SCRIPTS = [fn(command_node) -> scripts]`: scripts a command hands to another shell, such as
+  a site's remote-shell runner; every rule, hintguard's and the plugins', also checks inside them;
+
+and ship a `hints.toml` beside it in hintguard's format. `hintguard.testing.hint_problems(hint)` holds
+the design rules below for the plugin's own tests (`local_paths=True` lets its hints name its paths).
+A plugin that fails to load, or a rule that raises, is reported on stderr and skipped.
+
+```toml
+[project.entry-points."hintguard.rules"]
+mysite = "mysite_rules"
+```
 
 ## Guard set
 

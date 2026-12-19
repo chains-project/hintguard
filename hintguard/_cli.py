@@ -1,6 +1,7 @@
-"""hintguard command line: a PreToolUse hook that denies risky shell commands with a rewrite hint,
-and a PostToolUse hook that sends an agent back to a shell script it wrote that switches off set -e.
-Both pause while a `nah nap all` is active (`hintguard nap` starts one)."""
+"""hintguard command line: a PreToolUse hook that denies risky shell commands with a rewrite hint
+(and file writes, when a rule plugin has file rules), and a PostToolUse hook that sends an agent back
+to a shell script it wrote that switches off set -e. Both pause while a `nah nap all` is active
+(`hintguard nap` starts one)."""
 from __future__ import annotations
 
 import argparse
@@ -10,8 +11,9 @@ import subprocess
 import sys
 import time
 from importlib.metadata import version
+from typing import Any
 
-from . import _errexit, _log, _nah, _nap, _rules, _ssh
+from . import _errexit, _files, _log, _nah, _nap, _plugins, _rules, _ssh
 from ._hints import MAX_LEN, Hint, hint, table
 
 # Tools whose input `command` runs in a shell: Bash, and Monitor (a background shell watch).
@@ -52,8 +54,31 @@ def reason(hints: list[Hint]) -> str:
     return text
 
 
+def deny(hints: list[Hint]) -> None:
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                             "permissionDecision": "deny",
+                                             "permissionDecisionReason": reason(hints)}}))
+
+
+def file_hook(payload: dict[str, Any]) -> int:
+    """A file write (Claude Code's file tools, Codex's apply_patch): only plugin FILE_RULES apply."""
+    tool_input = payload.get("tool_input")
+    written = _files.written(str(payload.get("tool_name")), tool_input if isinstance(tool_input, dict) else {})
+    if not written or _nap.paused():
+        return 0
+    t = time.monotonic()
+    hints = [hint(r) for r in _rules.check_files(written)]
+    if hints:
+        _log.record(payload.get("session_id"), payload.get("tool_use_id"), [h.rule for h in hints],
+                    (time.monotonic() - t) * 1000)
+        deny(hints)
+    return 0
+
+
 def cmd_hook(_: argparse.Namespace) -> int:
     payload = json.load(sys.stdin)
+    if payload.get("tool_name") in _files.FILE_TOOLS + (_files.PATCH_TOOL,):
+        return file_hook(payload)
     if payload.get("tool_name") not in SHELL_TOOLS:
         return 0
     command = (payload.get("tool_input") or {}).get("command") or ""
@@ -64,9 +89,7 @@ def cmd_hook(_: argparse.Namespace) -> int:
     if error:
         print(f"hintguard: {error}", file=sys.stderr)
     if hints:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                                 "permissionDecision": "deny",
-                                                 "permissionDecisionReason": reason(hints)}}))
+        deny(hints)
         return 0
     return 1 if error else 0
 
@@ -81,6 +104,30 @@ def cmd_check(a: argparse.Namespace) -> int:
     elif hints:
         print(reason(hints))
     return 1 if error else 0
+
+
+def cmd_check_write(a: argparse.Namespace) -> int:
+    """Dry-run a file write: the text on stdin written to PATH; prints the deny line, nothing if allowed."""
+    hints = [hint(r) for r in _rules.check_files({a.path: sys.stdin.read()})]
+    if a.json:
+        print(json.dumps({"denied": bool(hints), "rules": [h.rule for h in hints],
+                          "reason": reason(hints) if hints else None}))
+    elif hints:
+        print(reason(hints))
+    return 0
+
+
+def cmd_plugins(a: argparse.Namespace) -> int:
+    """The installed rule plugins (entry point group hintguard.rules); nothing when there is none."""
+    rows: list[dict[str, Any]] = [{"name": p.name, "module": p.module, "rules": sorted(p.rules), "repo_rules": sorted(p.repo_rules),
+             "file_rules": sorted(p.file_rules), "nested_scripts": len(p.nested)} for p in _plugins.plugins()]
+    if a.json:
+        print(json.dumps(rows))
+    for r in [] if a.json else rows:
+        rules = r["rules"] + r["repo_rules"] + r["file_rules"]
+        print(f"{r['name']} ({r['module']}): {', '.join(rules) or 'no rules'}"
+              + (f"; {r['nested_scripts']} nested-script extractor(s)" if r["nested_scripts"] else ""))
+    return 0
 
 
 def cmd_lint_hook(_: argparse.Namespace) -> int:
@@ -191,6 +238,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--cwd", default=".")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_check)
+    s = sub.add_parser("check-write", help="dry-run writing stdin to PATH (plugin file rules); prints the deny line")
+    s.add_argument("path")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_check_write)
+    s = sub.add_parser("plugins", help="list the installed rule plugins; nothing when there is none")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_plugins)
     s = sub.add_parser("lint-hook", help="PostToolUse hook: block a written shell script that switches off set -e")
     s.set_defaults(fn=cmd_lint_hook)
     s = sub.add_parser("lint", help="shell scripts that switch off set -e (SC2310); exit 1 if any")

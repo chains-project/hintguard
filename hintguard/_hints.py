@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
 
+from . import _plugins
+
 MAX_LEN = 200
 
 
@@ -23,7 +25,10 @@ class Hint:
 
 @cache
 def table() -> dict[str, Hint]:
+    """hintguard's hints, then each plugin's (a plugin cannot reword one of hintguard's)."""
     data = tomllib.loads(files("hintguard").joinpath("hints.toml").read_text())
+    for plugin in _plugins.plugins():
+        data = {**plugin.hints, **data}
     return {rule: Hint(rule, v["rewrite"], v["why"], v.get("example")) for rule, v in data.items()}
 
 

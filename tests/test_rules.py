@@ -193,9 +193,6 @@ WHOLE_DISK_SEARCH = [
     "bash -c 'grep -r foo /'",
     "ssh rootmab 'grep -rl foo / | head'",
     "ssh -p 22 rootmab sudo find / -name x",
-    "python3 gnshell.py 'pwd; id; grep -rls list-endpoints / --include=*.py 2>/dev/null | head'",
-    "uv run --with requests python gnshell.py \"find / -name '*.php'\"",
-    "gnshell 'du -sh /*'",
     # a script read from stdin: a heredoc or herestring fed to a shell, here or over ssh
     "ssh rootmab 'sudo bash -s' <<'EOF' 2>&1 | grep -v Pseudo\nset -e\nfind / -xdev -uid 1007\nEOF\n",
     "ssh rootmab <<'EOF'\ngrep -rn foo /\nEOF\n",
@@ -219,7 +216,6 @@ NOT_WHOLE_DISK = [
     "echo 'grep -r foo /'",   # text, not a command
     "git commit -m 'deny grep -r foo /'",
     "ssh rootmab 'grep -rn foo /etc'",
-    "python3 gnshell.py 'ls /'",
     "grep -r foo $ROOT",      # only known at run time
     # stdin that is data, not a script
     "cat <<'EOF'\ngrep -r foo /\nEOF\n",

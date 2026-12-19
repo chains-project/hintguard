@@ -1,0 +1,18 @@
+[fixture-frobnicate]
+rewrite = "Use the plain verb instead of frobnicate."
+why = "the fixture plugin denies it."
+example = "echo plain"
+
+[fixture-broken]
+rewrite = "Drop this step."
+why = "it never fires: its rule raises."
+
+[fixture-deploy-tmp]
+rewrite = "Run the deploy from the repository."
+why = "the fixture plugin denies deploys from a temporary directory."
+example = "cd repo && deploy"
+
+[fixture-dotsecret]
+rewrite = "Store the token in the keyring, not in a file."
+why = "the fixture plugin denies tokens in .secret files."
+example = "keyring set svc token"
