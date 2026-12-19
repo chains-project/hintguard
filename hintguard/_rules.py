@@ -325,10 +325,63 @@ def _searches_whole_disk(cmd: Node) -> bool:
     return False
 
 
+def _shell_reads_stdin(words: list[str]) -> bool:
+    """Whether a command line (its words; sudo and its options first, maybe) is a shell that reads
+    its script from stdin: no -c, and no script file before an -s."""
+    k = 0
+    if words and os.path.basename(words[0]) == "sudo":
+        k = 1
+        while k < len(words) and words[k].startswith("-"):
+            k += 2 if words[k] in ("-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U") else 1
+    if k >= len(words) or os.path.basename(words[k]) not in _SHELLS:
+        return False
+    for w in words[k + 1:]:
+        if w == "-s" or w == "--":
+            return True
+        if w.startswith("-") and "c" in w.lstrip("-") and not w.startswith("--"):
+            return False
+        if not w.startswith("-"):
+            return False  # a script file: stdin is its data
+    return True
+
+
+def _stdin_scripts(cmd: Node) -> Iterator[str]:
+    """The heredoc or herestring given to a command that runs its stdin as a script: a shell
+    (`bash -s <<EOF`, `bash <<< '…'`), or ssh whose remote command is one, or no command at all
+    (the remote login shell reads stdin)."""
+    if _program(cmd) in _SHELLS:
+        reads = _shell_reads_stdin([_program(cmd)] + [_unquote(a) or "?" for a in cmd.children_by_field_name("argument")])
+    elif (args := _command_args(cmd, "ssh")) is not None:
+        from ._ssh import _remote_words  # _ssh imports this module
+        words = [_unquote(w) for w in _remote_words(args)]
+        if any(w is None for w in words):
+            return
+        line = " ".join(w for w in words if w is not None).split()
+        reads = not line or _shell_reads_stdin(line)
+    else:
+        return
+    if not reads:
+        return
+    for child in cmd.children:
+        if child.type == "herestring_redirect":
+            for arg in child.children[1:]:
+                if (text := _unquote(arg)) is not None:
+                    yield text
+    parent = cmd.parent
+    if parent is not None and parent.type == "redirected_statement" and parent.child_by_field_name("body") == cmd:
+        for redirect in parent.children:
+            if redirect.type == "heredoc_redirect":
+                for body in redirect.children:
+                    if body.type == "heredoc_body":
+                        yield _text(body)
+
+
 def _nested_scripts(cmd: Node) -> Iterator[str]:
-    """Scripts this command hands to another shell: `bash -c '…'`, an ssh remote command, and the
-    string arguments of a remote-shell runner such as gnshell.py."""
+    """Scripts this command hands to another shell: `bash -c '…'`, an ssh remote command, a heredoc
+    or herestring a shell reads as its script, and the string arguments of a remote-shell runner
+    such as gnshell.py."""
     yield from _shell_c_scripts(cmd)
+    yield from _stdin_scripts(cmd)
     if (args := _command_args(cmd, "ssh")) is not None:
         from ._ssh import _remote_words  # _ssh imports this module
         words = [_unquote(w) for w in _remote_words(args)]

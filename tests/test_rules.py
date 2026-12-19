@@ -196,6 +196,12 @@ WHOLE_DISK_SEARCH = [
     "python3 gnshell.py 'pwd; id; grep -rls list-endpoints / --include=*.py 2>/dev/null | head'",
     "uv run --with requests python gnshell.py \"find / -name '*.php'\"",
     "gnshell 'du -sh /*'",
+    # a script read from stdin: a heredoc or herestring fed to a shell, here or over ssh
+    "ssh rootmab 'sudo bash -s' <<'EOF' 2>&1 | grep -v Pseudo\nset -e\nfind / -xdev -uid 1007\nEOF\n",
+    "ssh rootmab <<'EOF'\ngrep -rn foo /\nEOF\n",
+    "ssh rootmab sudo -u www-data sh <<EOF\ndu -sh /*\nEOF\n",
+    "bash -s <<'EOF'\nls -R /\nEOF\n",
+    "bash <<< 'grep -r foo /'",
 ]
 NOT_WHOLE_DISK = [
     "grep -rn foo .",
@@ -215,6 +221,13 @@ NOT_WHOLE_DISK = [
     "ssh rootmab 'grep -rn foo /etc'",
     "python3 gnshell.py 'ls /'",
     "grep -r foo $ROOT",      # only known at run time
+    # stdin that is data, not a script
+    "cat <<'EOF'\ngrep -r foo /\nEOF\n",
+    "python3 - <<'EOF'\nprint('grep -r foo /')\nEOF\n",
+    "ssh rootmab 'cat > notes.txt' <<'EOF'\ngrep -r foo /\nEOF\n",
+    "bash script.sh <<'EOF'\ngrep -r foo /\nEOF\n",
+    "ssh rootmab 'bash -c ls' <<'EOF'\ngrep -r foo /\nEOF\n",
+    "ssh rootmab 'sudo bash -s' <<'EOF'\nfind /home/adctx-read -gid 1007\nEOF\n",
 ]
 
 
