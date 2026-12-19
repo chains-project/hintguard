@@ -32,7 +32,9 @@ rewrite instruction for the agent.
   such as `rm -rf $(dirname $T)`; nah does not see a secret-store read that prints the secret
   (`secret-tool lookup`, `keyring get`, `nmcli -s`) unless its output is captured, redirected or hashed; nah has no notion of a wait that never ends, such as
   `while pgrep -f job.sh; do sleep 30; done` (`pgrep -f` matches the `sh -c` running it), nor of a
-  `pkill -f job.sh` (or `kill $(pgrep -f job.sh)`) that kills that same shell. One rule reads the repository: before a `git commit`
+  `pkill -f job.sh` (or `kill $(pgrep -f job.sh)`) that kills that same shell; nor of a recursive search
+  from `/` (`grep -r x /`, `find /`, `du -sh /*`, also inside `bash -c`, an ssh remote command or a
+  `*shell` runner such as gnshell.py), which reads the whole disk and starves the host. One rule reads the repository: before a `git commit`
   it runs `git submodule status` and denies a commit that would record a moved submodule checkout
   (`commit -a`, `add -A`) or the pointer deletion of a lost submodule directory still in `.gitmodules`.
   Another denies a `git commit` that records a shell script switching off `set -e` (see below).

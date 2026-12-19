@@ -15,7 +15,7 @@ from hintguard._hints import MAX_LEN, table
 HUMAN = re.compile(r"\b(user|operator|human|admin|owner|manual(ly)?|approv\w*|permission|allow-once|"
                    r"ask|confirm\w*|contact|request|review(er)?|someone|(have|let|tell) them)\b", re.IGNORECASE)
 VERBS = {"Archive", "Bound", "Check", "Delete", "Deprecate", "Do", "Download", "Drop", "Keep", "Leave",
-         "Let", "Merge", "Name", "Push", "Remove", "Restart", "Retype", "Rewrite", "Run", "Save", "Send",
+         "Let", "Merge", "Name", "Push", "Remove", "Restart", "Retype", "Rewrite", "Run", "Save", "Search", "Send",
          "Set", "Spell", "Stop", "Sync", "Target", "Use", "Wait", "Work", "Write"}
 DROP = "drop this step"
 # Hint text must hold on any machine: no home-relative or absolute paths (examples may use them).

@@ -173,3 +173,56 @@ SECRET_PRINTS = [
 @pytest.mark.parametrize(("blocked", "cmd"), SECRET_PRINTS)
 def test_secrets_print(blocked: bool, cmd: str) -> None:
     assert ("secrets-print" in check(cmd)) == blocked
+
+
+WHOLE_DISK_SEARCH = [
+    "grep -rls list-endpoints / --include=*.py",
+    "grep -R foo /",
+    "grep --recursive -n foo / 2>/dev/null | head",
+    "grep -rn -e foo /",
+    "sudo grep -ril password /*",
+    "rgrep foo /",
+    "rg foo /",
+    "ag foo /",
+    "find / -name '*.conf'",
+    "sudo find / -xdev -newer /tmp/x",
+    "du -sh /*",
+    "ls -laR /",
+    "tree /",
+    "fd x /",
+    "bash -c 'grep -r foo /'",
+    "ssh rootmab 'grep -rl foo / | head'",
+    "ssh -p 22 rootmab sudo find / -name x",
+    "python3 gnshell.py 'pwd; id; grep -rls list-endpoints / --include=*.py 2>/dev/null | head'",
+    "uv run --with requests python gnshell.py \"find / -name '*.php'\"",
+    "gnshell 'du -sh /*'",
+]
+NOT_WHOLE_DISK = [
+    "grep -rn foo .",
+    "grep -rn foo /etc /var/www",
+    "grep foo /",            # not recursive: grep reads the directory / and stops
+    "grep -r / src",         # / is the pattern
+    "grep -rn -e / src",
+    "grep -rn -m 5 foo src",
+    "find . -name x",
+    "find /etc -name '*.conf'",
+    "du -sh /var/log",
+    "ls -la /",
+    "ls -R src",
+    "rg foo src",
+    "echo 'grep -r foo /'",   # text, not a command
+    "git commit -m 'deny grep -r foo /'",
+    "ssh rootmab 'grep -rn foo /etc'",
+    "python3 gnshell.py 'ls /'",
+    "grep -r foo $ROOT",      # only known at run time
+]
+
+
+@pytest.mark.parametrize("cmd", WHOLE_DISK_SEARCH)
+def test_recursive_search_from_root_is_flagged(cmd: str) -> None:
+    assert check(cmd) == ["search-whole-disk"]
+
+
+@pytest.mark.parametrize("cmd", NOT_WHOLE_DISK)
+def test_search_of_named_directory_is_not_flagged(cmd: str) -> None:
+    assert check(cmd) == []

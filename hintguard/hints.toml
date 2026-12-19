@@ -36,6 +36,11 @@ rewrite = "Keep the secret out of output: capture it in a variable, or pipe it i
 why = "the transcript holding the value is sent to the model provider."
 example = "secret-tool lookup service example username alice | sha256sum"
 
+[search-whole-disk]
+rewrite = "Search a named directory (/etc, /var/www, the project) or use dpkg -S or plocate."
+why = "a recursive search from / reads the whole disk, starving the host."
+example = "grep -rn list-endpoints /var/www"
+
 [nah]
 rewrite = "Drop this step: leave nah and the agent's hook configuration untouched."
 why = "it changes the guard itself."

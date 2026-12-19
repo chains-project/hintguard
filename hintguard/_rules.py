@@ -267,8 +267,100 @@ def secrets_print(tree_root: Node) -> bool:
     return False
 
 
+# A recursive search from `/` reads every file of every mounted filesystem. On a spinning disk it
+# starves the host for as long as it runs, and run through a remote shell it outlives the request
+# that started it (2026-12-19: an agent's `grep -rls … / --include=*.py`, sent through gnshell, held
+# rootmab's disk for 41 minutes). Seen locally, inside `bash -c '…'`, in an ssh remote command, and
+# in the string arguments of a `*shell` runner (gnshell.py). Not seen: a path that is only known at
+# run time (`grep -r x $ROOT`), and searches fed paths by xargs.
+_WHOLE_DISK = {"/", "/*", "/.", "//", "/./"}
+_SEARCHERS = {"rg", "ag", "ack", "ack-grep", "fd", "fdfind", "find", "du", "tree", "rgrep"}
+_GREPS = {"grep", "egrep", "fgrep", "rgrep"}
+_GREP_VALUED = set("efmABCdD")  # short grep options whose value follows (glued or as the next argument)
+_GREP_VALUED_LONG = {"--regexp", "--file", "--max-count", "--after-context", "--before-context",
+                     "--context", "--directories", "--devices", "--include", "--exclude", "--exclude-dir",
+                     "--exclude-from", "--label", "--color", "--colour", "--binary-files"}
+
+
+def _grep_paths(args: list[Node], program: str) -> list[str] | None:
+    """The literal file operands of a recursive grep (its pattern left out); None if it is not recursive."""
+    recursive, pattern_given, operands, skip = program == "rgrep", False, [], False
+    for arg in args:
+        text = _text(arg)
+        if skip:
+            skip = False
+            continue
+        if text.startswith("--"):
+            name = text.split("=", 1)[0]
+            recursive = recursive or name in ("--recursive", "--dereference-recursive")
+            pattern_given = pattern_given or name in ("--regexp", "--file")
+            skip = name in _GREP_VALUED_LONG and "=" not in text
+        elif text.startswith("-") and len(text) > 1:
+            for i, ch in enumerate(text[1:], start=1):
+                if ch in "rR":
+                    recursive = True
+                if ch in _GREP_VALUED:
+                    pattern_given = pattern_given or ch in "ef"
+                    skip = i == len(text) - 1
+                    break
+        else:
+            operands.append(_unquote(arg) or "")
+    if not recursive:
+        return None
+    return operands if pattern_given else operands[1:]
+
+
+def _searches_whole_disk(cmd: Node) -> bool:
+    for program in _GREPS:
+        if (args := _command_args(cmd, program)) is not None:
+            return any(p in _WHOLE_DISK for p in _grep_paths(args, program) or [])
+    for program in _SEARCHERS | {"ls"}:
+        if (args := _command_args(cmd, program)) is None:
+            continue
+        texts = [_unquote(a) for a in args]
+        if program == "ls" and not any(t and t.startswith("-") and not t.startswith("--") and "R" in t
+                                       for t in texts):
+            return False
+        return any(t in _WHOLE_DISK for t in texts)
+    return False
+
+
+def _nested_scripts(cmd: Node) -> Iterator[str]:
+    """Scripts this command hands to another shell: `bash -c '…'`, an ssh remote command, and the
+    string arguments of a remote-shell runner such as gnshell.py."""
+    yield from _shell_c_scripts(cmd)
+    if (args := _command_args(cmd, "ssh")) is not None:
+        from ._ssh import _remote_words  # _ssh imports this module
+        words = [_unquote(w) for w in _remote_words(args)]
+        if words and all(w is not None for w in words):
+            yield " ".join(w for w in words if w is not None)
+    program = _program(cmd)
+    runner = program.removesuffix(".py").endswith("shell")
+    if not runner and program in ("python", "python3", "uv"):
+        runner = any(_text(a).removesuffix(".py").endswith("shell") for a in cmd.children_by_field_name("argument"))
+    if runner:
+        for arg in cmd.children_by_field_name("argument"):
+            if arg.type in ("raw_string", "string") and (text := _unquote(arg)):
+                yield text
+
+
+def search_whole_disk(tree_root: Node, depth: int = 0) -> bool:
+    """A recursive grep/rg/ag/ack/fd/find/du/tree/ls -R whose search path is `/`, here or in a nested script."""
+    for cmd in _walk(tree_root):
+        if cmd.type != "command":
+            continue
+        if _searches_whole_disk(cmd):
+            return True
+        if depth < 3:
+            for script in _nested_scripts(cmd):
+                if search_whole_disk(_PARSER.parse(script.encode()).root_node, depth + 1):
+                    return True
+    return False
+
+
 RULES = {"rm-unresolvable": rm_unresolvable, "pgrep-self-match": pgrep_self_match,
-         "pkill-self-match": pkill_self_match, "secrets-print": secrets_print}
+         "pkill-self-match": pkill_self_match, "secrets-print": secrets_print,
+         "search-whole-disk": search_whole_disk}
 
 
 # --- Rules that read the repository the command runs in (they need its working directory). ---
