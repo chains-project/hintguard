@@ -1,0 +1,4 @@
+role = "hintguard"
+
+[roles."hintguard"]
+scope = "Keep hintguard and nah working on every fleet host; fix failures of the update-hintguard and bump-nah jobs; follow up nah PR #112"
