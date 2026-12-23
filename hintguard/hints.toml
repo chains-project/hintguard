@@ -41,6 +41,11 @@ rewrite = "Search a named directory (/etc, /var/www, the project) or use dpkg -S
 why = "a recursive search from / reads the whole disk, starving the host."
 example = "grep -rn list-endpoints /var/www"
 
+[git-no-verify]
+rewrite = "Run it with the hooks on and fix what they report, or fix the hook itself if it is broken."
+why = "skipping git hooks bypasses the project's own checks."
+example = "git commit -m 'fix a'"
+
 [nah]
 rewrite = "Drop this step: leave nah and the agent's hook configuration untouched."
 why = "it changes the guard itself."

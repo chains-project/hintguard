@@ -235,3 +235,68 @@ def test_recursive_search_from_root_is_flagged(cmd: str) -> None:
 @pytest.mark.parametrize("cmd", NOT_WHOLE_DISK)
 def test_search_of_named_directory_is_not_flagged(cmd: str) -> None:
     assert check(cmd) == []
+
+
+SKIPS_HOOKS = [
+    "git commit --no-verify -m x",
+    "git commit -m x --no-verify",
+    "git commit --no-verif -m x",  # git accepts unambiguous abbreviations
+    "git commit '--no-verify' -m x",
+    "git commit -n -m x",
+    "git commit -anm x",
+    "git commit --amend --no-edit -n",
+    "git -C sub commit -n -m x",
+    "git push --no-verify",
+    "git merge --no-verify b",
+    "git rebase --no-verify main",
+    "git am -n p.patch",
+    "git -c core.hooksPath=/dev/null commit -m x",
+    "git -c CORE.HOOKSPATH= commit -m x",
+    "git config core.hooksPath /dev/null",
+    "git config --global core.hooksPath ''",
+    "SKIP=ruff git commit -m x",
+    "HUSKY=0 git push",
+    "env SKIP=ruff git commit -m x",
+    "export SKIP=ruff; git commit -m x",
+    "cd a && git add . && git commit -n -m x",
+    "timeout 60 git push --no-verify",
+    "bash -c 'git commit --no-verify -m x'",
+    "ssh h 'git -C r push --no-verify'",
+]
+KEEPS_HOOKS = [
+    "git commit -m x",
+    "git commit -m -n",  # -n is the message
+    "git commit --message --no-verify",
+    "git commit -m 'never use --no-verify'",
+    "git commit -mno",
+    "git commit -uno -m x",
+    "git commit -am x",
+    "git commit -m x -- -n",
+    "git commit -m x && head -n 5 f",
+    "git commit --no-verbose -m x",
+    "git push -n",  # dry run
+    "git merge -n b",  # no diffstat
+    "git merge --no-verify-signatures b",
+    "git log -n 5",
+    "git -c core.hooksPath=.githooks commit -m x",
+    "git config core.hooksPath .githooks",
+    "git config --get core.hooksPath",
+    "git config --unset core.hooksPath",
+    "SKIP= git commit -m x",
+    "HUSKY=1 git push",
+    "SKIP=ruff make test",
+    "SKIP=ruff git log",
+    "grep -rn -- --no-verify .",
+    "echo git commit --no-verify",
+    "git commit -F - <<'EOF'\nuse git commit --no-verify\nEOF",
+]
+
+
+@pytest.mark.parametrize("cmd", SKIPS_HOOKS)
+def test_git_hooks_skipped_is_flagged(cmd: str) -> None:
+    assert check(cmd) == ["git-no-verify"]
+
+
+@pytest.mark.parametrize("cmd", KEEPS_HOOKS)
+def test_git_hooks_kept_is_not_flagged(cmd: str) -> None:
+    assert check(cmd) == []

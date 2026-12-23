@@ -2,12 +2,13 @@
 
 They cover what nah cannot see: it lets commands with unresolved expansions through (`rm -rf $(…)`),
 it has no notion of a wait that can never end or of a pkill that kills its own shell, nor of a command
-that prints a secret from a secret store into the agent's transcript, and it never
+that prints a secret from a secret store into the agent's transcript, it lets git hooks be skipped, and it never
 looks at the repository a `git commit` runs in (submodule pointers, via `git submodule status`; shell
 scripts that switch off `set -e`, via shellcheck, see _errexit).
 """
 from __future__ import annotations
 
+import itertools
 import os
 import re
 import subprocess
@@ -405,9 +406,83 @@ def search_whole_disk(tree_root: Node, depth: int = 0) -> bool:
     return False
 
 
-RULES = {"rm-unresolvable": rm_unresolvable, "pgrep-self-match": pgrep_self_match,
-         "pkill-self-match": pkill_self_match, "secrets-print": secrets_print,
-         "search-whole-disk": search_whole_disk}
+# git subcommands with a --no-verify that skips hooks, and those whose -n is its short form (`push -n` is a dry run).
+_HOOKED = {"commit", "push", "merge", "pull", "rebase", "am"}
+_NO_VERIFY_SHORT = {"commit", "am"}
+_COMMIT_LONG_VALUED = {"--message", "--file", "--reuse-message", "--reedit-message", "--template", "--author",
+                       "--date", "--fixup", "--squash", "--trailer", "--cleanup", "--pathspec-from-file"}
+# Options whose value may only be glued: the rest of the cluster is that value (`-uno`, `-Skeyid`).
+_GLUED_ONLY = set("uS")
+# Variables that make a hook manager skip its hooks: pre-commit's SKIP (any value), husky's HUSKY=0.
+_SKIP_HOOKS_ENV = re.compile(r"(SKIP|HUSKY_SKIP_HOOKS)=(?!['\"]*$).|HUSKY=['\"]?0['\"]?$")
+
+
+def _passes_no_verify(sub: str, args: list[Node]) -> bool:
+    """Whether these arguments of `git <sub>` hold --no-verify (git accepts --no-veri…) or its short form."""
+    skip = False
+    for arg in args:
+        text = _unquote(arg) or ""
+        if skip:
+            skip = False
+        elif text == "--":
+            return False
+        elif text.startswith("--no-veri") and "--no-verify".startswith(text):
+            return True
+        elif text.startswith("--"):
+            skip = sub == "commit" and text in _COMMIT_LONG_VALUED
+        elif sub in _NO_VERIFY_SHORT and text.startswith("-"):
+            for k, ch in enumerate(text[1:], 2):
+                if ch == "n":
+                    return True
+                if sub == "commit" and ch in _COMMIT_VALUED | _GLUED_ONLY:
+                    skip = ch not in _GLUED_ONLY and k == len(text)
+                    break
+    return False
+
+
+def _disables_hooks_path(key: str, value: str) -> bool:
+    return key.lower() == "core.hookspath" and (value == "" or value.startswith("/dev/"))
+
+
+def _git_skips_hooks(args: list[Node]) -> bool:
+    """`git … --no-verify`, or core.hooksPath pointed at nothing, for this call (-c) or for good (config)."""
+    words = [_unquote(a) for a in args]
+    sub, _, rest = _git_sub(args)
+    for flag, setting in itertools.pairwise(words[:len(words) - len(rest)]):
+        if flag == "-c" and setting and "=" in setting and _disables_hooks_path(*setting.split("=", 1)):
+            return True
+    if sub == "config":
+        values = [_unquote(a) for a in rest]
+        return any(k is not None and v is not None and _disables_hooks_path(k, v)
+                   for k, v in itertools.pairwise(values))
+    return sub in _HOOKED and _passes_no_verify(sub, rest)
+
+
+def _skip_hooks_env(cmd: Node) -> bool:
+    """`SKIP=x git …` or `env SKIP=x git …`."""
+    words = [_text(c) for c in cmd.children if c.type == "variable_assignment"]
+    if _program(cmd) == "env":
+        words += [_text(a) for a in cmd.children_by_field_name("argument")]
+    return any(_SKIP_HOOKS_ENV.match(w) for w in words)
+
+
+def git_no_verify(tree_root: Node, depth: int = 0) -> bool:
+    """A git command that skips the repository's hooks, here or in a nested script."""
+    exported = False
+    for node in _walk(tree_root):
+        if node.type == "declaration_command" and _text(node).startswith("export"):
+            exported = exported or any(_SKIP_HOOKS_ENV.match(_text(c)) for c in node.children)
+        if node.type != "command":
+            continue
+        args = _command_args(node, "git")
+        if args is not None and (_git_skips_hooks(args) or (_git_sub(args)[0] in _HOOKED
+                                                            and (exported or _skip_hooks_env(node)))):
+            return True
+        if depth < 3:
+            for script in _nested_scripts(node):
+                if git_no_verify(_PARSER.parse(script.encode()).root_node, depth + 1):
+                    return True
+    return False
 
 
 # --- Rules that read the repository the command runs in (they need its working directory). ---
@@ -570,6 +645,9 @@ def commit_shell_errexit(root: Node, cwd: str) -> bool:
     return any(errexit_problems(c.cwd, c.all) for c in _commits(root, cwd))
 
 
+RULES = {"rm-unresolvable": rm_unresolvable, "pgrep-self-match": pgrep_self_match,
+         "pkill-self-match": pkill_self_match, "secrets-print": secrets_print,
+         "search-whole-disk": search_whole_disk, "git-no-verify": git_no_verify}
 REPO_RULES = {"submodule-drift": submodule_drift, "commit-shell-errexit": commit_shell_errexit}
 
 

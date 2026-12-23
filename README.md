@@ -34,7 +34,8 @@ rewrite instruction for the agent.
   `while pgrep -f job.sh; do sleep 30; done` (`pgrep -f` matches the `sh -c` running it), nor of a
   `pkill -f job.sh` (or `kill $(pgrep -f job.sh)`) that kills that same shell; nor of a recursive search
   from `/` (`grep -r x /`, `find /`, `du -sh /*`, also inside `bash -c`, an ssh remote command, or a
-  heredoc or herestring a shell reads as its script, `ssh host 'sudo bash -s' <<EOF`), which reads the whole disk and starves the host. One rule reads the repository: before a `git commit`
+  heredoc or herestring a shell reads as its script, `ssh host 'sudo bash -s' <<EOF`), which reads the whole disk and starves the host; nor of a git command that skips the
+  repository's hooks (`--no-verify`, `commit -n`, `core.hooksPath` set to `/dev/null` or nothing, `SKIP=…`, `HUSKY=0`). One rule reads the repository: before a `git commit`
   it runs `git submodule status` and denies a commit that would record a moved submodule checkout
   (`commit -a`, `add -A`) or the pointer deletion of a lost submodule directory still in `.gitmodules`.
   Another denies a `git commit` that records a shell script switching off `set -e` (see below).
