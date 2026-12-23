@@ -112,7 +112,8 @@ hintguard check CMD [--cwd DIR] [--json]   # dry-run one command: the deny line,
 hintguard hook                              # PreToolUse hook: hook JSON on stdin, deny JSON on stdout
 hintguard lint-hook                         # PostToolUse hook: blocks a written script that switches off set -e
 hintguard check-write PATH < TEXT [--json]  # dry-run writing TEXT to PATH against the plugins' file rules and guides
-hintguard guides [--cwd DIR] [--json]       # the .hintguard.toml guides that apply; exit 1 if one is invalid
+hintguard guides [--cwd DIR] [--json]       # the guides that apply; exit 1 if one is invalid or lacks its document
+hintguard guide NAME [--cwd DIR]            # print a guide's document
 hintguard plugins [--json]                  # the installed rule plugins; nothing when there is none
 hintguard lint FILE...                      # FILE: line N: message per SC2310 finding; exit 1 if any
 hintguard lint --staged [--all] [--cwd DIR] # the same for what a git commit would record (the index)
@@ -164,6 +165,35 @@ repository. Reads pass. hintguard sees the file tools, redirects, and the usual 
 deleted or moved. It does not see what a program writes on its own: `make gen` passes, as it should, and so
 do `python3 script.py`, an inline Python script and a formatter. This keeps an agent on the right path; it
 is no protection against one set on writing, which can also edit `.hintguard.toml` unless the file lists itself.
+
+## Read before edit
+
+A repository can also name the document an agent must read before it writes some files:
+
+```toml
+[[guide]]
+name = "billing"
+on = "edit"
+paths = ["billing/**"]
+doc = "docs/billing.md"                           # relative to this file, inside its directory
+why = "amounts are integer cents, not floats."    # what an agent would otherwise assume
+```
+
+The first edit of `billing/invoice.py` is denied with `Denied (guide-billing): Read docs/billing.md, then retry.
+Why: amounts are integer cents, not floats.` Once the agent has read the document, its edits pass.
+
+"Has read" is judged on the session's transcript, which Claude Code and Codex both name in the hook's input:
+every line of the document (of 12 characters or more) must have been shown to the agent since its last
+compaction, by whatever tool. A partial read, or a document changed since, does not count, and a subagent must read
+it itself. This proves that the text is in the agent's context, not that the agent follows it: pair a guide with
+a check (a linter, a test) wherever one is possible.
+
+A missing document, or a session without a transcript, is reported on stderr and blocks nothing. Writes are
+seen as for protected paths, with the same limits, except that deleting or moving a parent directory passes.
+
+A rule plugin (below) gives guides for every repository, in a `guides.toml` beside its `hints.toml`. There,
+`paths` match absolute paths (`**/pyproject.toml`), and `doc` is a file of the plugin's package or a path from
+`~` or `/`.
 
 ## Rule plugins
 

@@ -11,10 +11,11 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from functools import partial as bind
 from importlib.metadata import version
 from typing import Any
 
-from . import _errexit, _files, _guides, _log, _nah, _nap, _plugins, _rules, _ssh
+from . import _errexit, _files, _guides, _log, _nah, _nap, _plugins, _rules, _seen, _ssh
 from ._hints import MAX_LEN, Hint, hint, table
 
 # Tools whose input `command` runs in a shell: Bash, and Monitor (a background shell watch).
@@ -31,9 +32,9 @@ def verdict(command: str, cwd: str) -> tuple[list[Hint], str | None]:
     return hints, error
 
 
-def verdict_full(command: str, cwd: str) -> tuple[list[Hint], str | None, str | None, str | None]:
+def verdict_full(command: str, cwd: str, seen: _guides.Seen | None = None) -> tuple[list[Hint], str | None, str | None, str | None]:
     """As verdict, plus the kind of nah's failure and why its check was partial (see _nah), each None
-    when it does not apply. During a verified `nah nap all`, own rules pause; nah delegates itself."""
+    when it does not apply. `seen` tells which documents the agent has read (by default none). During a verified `nah nap all`, own rules pause; nah delegates itself."""
     rules = [] if _nap.paused() else _rules.check(command, cwd)
     error = error_kind = partial = None
     try:
@@ -44,14 +45,14 @@ def verdict_full(command: str, cwd: str) -> tuple[list[Hint], str | None, str | 
         error, error_kind = str(e), e.kind
     hints = [hint(r) for r in rules]
     if not _nap.paused():
-        hints += guided(_guides.check_command, command, cwd)
+        hints += guided(_guides.check_command, command, cwd, seen)
     return hints, error, error_kind, partial
 
 
-def guided(check: Callable[[Any, str], list[Hint]], what: Any, cwd: str) -> list[Hint]:
+def guided(check: Callable[..., list[Hint]], what: Any, cwd: str, seen: _guides.Seen | None = None) -> list[Hint]:
     """The guides' hints; a failure of theirs is reported and never takes the other rules down."""
     try:
-        return check(what, cwd)
+        return check(what, cwd, *([seen] if seen else []))
     except Exception as e:  # noqa: BLE001
         _plugins.warn(f"guides not checked: {type(e).__name__}: {e}")
         return []
@@ -82,7 +83,7 @@ def file_hook(payload: dict[str, Any]) -> int:
         return 0
     t = time.monotonic()
     hints = [hint(r) for r in _rules.check_files(_files.written(tool, tool_input))]
-    hints += guided(_guides.check_paths, paths, payload.get("cwd") or os.getcwd())
+    hints += guided(_guides.check_paths, paths, payload.get("cwd") or os.getcwd(), bind(_seen.seen, payload=payload))
     if hints:
         _log.record(payload.get("session_id"), payload.get("tool_use_id"), [h.rule for h in hints],
                     (time.monotonic() - t) * 1000)
@@ -98,7 +99,8 @@ def cmd_hook(_: argparse.Namespace) -> int:
         return 0
     command = (payload.get("tool_input") or {}).get("command") or ""
     t = time.monotonic()
-    hints, error, error_kind, partial = verdict_full(command, payload.get("cwd") or os.getcwd())
+    hints, error, error_kind, partial = verdict_full(command, payload.get("cwd") or os.getcwd(),
+                                                     bind(_seen.seen, payload=payload))
     _log.record(payload.get("session_id"), payload.get("tool_use_id"), [h.rule for h in hints],
                 (time.monotonic() - t) * 1000, error_kind=error_kind, partial_cause=partial)
     if error:
@@ -146,16 +148,30 @@ def cmd_plugins(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_guide(a: argparse.Namespace) -> int:
+    """Print the document of one guide that applies in --cwd."""
+    found = [g for root in _guides.roots(os.path.realpath(a.cwd)) for g in _guides.load(root)[0]] + _guides.of_plugins()[0]
+    known = {g.name: g for g in reversed(found) if g.doc is not None}
+    if a.name not in known:
+        print(f"hintguard: no guide {a.name} with a document here; known: {', '.join(sorted(known)) or 'none'}", file=sys.stderr)
+        return 1
+    with open(known[a.name].doc_path, encoding="utf-8") as f:
+        print(f.read().rstrip("\n"))
+    return 0
+
+
 def cmd_guides(a: argparse.Namespace) -> int:
-    """The guides that apply in --cwd; nothing when there is none, exit 1 if one is invalid."""
-    found = [_guides.load(root) for root in _guides.roots(os.path.realpath(a.cwd))]
+    """The guides that apply in --cwd, the plugins' included; nothing when there is none, exit 1 if one is
+    invalid or its document is missing."""
+    found = [_guides.load(root) for root in _guides.roots(os.path.realpath(a.cwd))] + [_guides.of_plugins()]
     guides = [g for loaded, _ in found for g in loaded]
     problems = [p for _, invalid in found for p in invalid]
+    problems += [f"guide {g.name}: no document {g.doc_path}" for g in guides if g.doc and not os.path.isfile(g.doc_path)]
     if a.json:
         print(json.dumps([{"name": g.name, "on": g.on, "paths": g.paths, "why": g.why, "rewrite": g.rewrite,
-                           "file": os.path.join(g.root, _guides.FILE)} for g in guides]))
+                           "doc": g.doc_path if g.doc else None, "base": g.base} for g in guides]))
     for g in [] if a.json else guides:
-        print(f"{g.name} ({g.on}): {', '.join(g.paths)}")
+        print(f"{g.name} ({g.on}): {', '.join(g.paths)}" + (f" -> {g.doc}" if g.doc else ""))
     for problem in problems:
         _plugins.warn(problem)
     return 1 if problems else 0
@@ -276,10 +292,14 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("plugins", help="list the installed rule plugins; nothing when there is none")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_plugins)
-    s = sub.add_parser("guides", help="list the .hintguard.toml guides that apply in --cwd; exit 1 if one is invalid")
+    s = sub.add_parser("guides", help="list the guides that apply in --cwd; exit 1 if one is invalid or lacks its document")
     s.add_argument("--cwd", default=".")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_guides)
+    s = sub.add_parser("guide", help="print the document of a guide")
+    s.add_argument("name")
+    s.add_argument("--cwd", default=".")
+    s.set_defaults(fn=cmd_guide)
     s = sub.add_parser("lint-hook", help="PostToolUse hook: block a written shell script that switches off set -e")
     s.set_defaults(fn=cmd_lint_hook)
     s = sub.add_parser("lint", help="shell scripts that switch off set -e (SC2310); exit 1 if any")
