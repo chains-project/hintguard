@@ -110,10 +110,10 @@ Codex, `~/.codex/hooks.json` (matchers `Bash` and `apply_patch`). Then trust the
 ```console
 hintguard check CMD [--cwd DIR] [--json]   # dry-run one command: the deny line, or nothing
 hintguard hook                              # PreToolUse hook: hook JSON on stdin, deny JSON on stdout
-hintguard lint-hook                         # PostToolUse hook: blocks a written script that switches off set -e
+hintguard lint-hook                         # PostToolUse hook: a written script that switches off set -e, a guide's failed check
 hintguard check-write PATH < TEXT [--json]  # dry-run writing TEXT to PATH against the plugins' file rules and guides
 hintguard guides [--cwd DIR] [--json]       # the guides that apply; exit 1 if one is invalid or lacks its document
-hintguard guide NAME [--cwd DIR]            # print a guide's document
+hintguard guide NAME [--cwd DIR]            # print a guide's document, or name its command
 hintguard plugins [--json]                  # the installed rule plugins; nothing when there is none
 hintguard lint FILE...                      # FILE: line N: message per SC2310 finding; exit 1 if any
 hintguard lint --staged [--all] [--cwd DIR] # the same for what a git commit would record (the index)
@@ -182,18 +182,30 @@ why = "amounts are integer cents, not floats."    # what an agent would otherwis
 The first edit of `billing/invoice.py` is denied with `Denied (guide-billing): Read docs/billing.md, then retry.
 Why: amounts are integer cents, not floats.` Once the agent has read the document, its edits pass.
 
+The guide can be a command instead of a document, so that its text is always current. Replace `doc` by
+`command = "make api-help"`, one plain command: the denial then says ``Run `make api-help`, then retry.`` The agent
+runs it, hintguard never does. It counts once it has succeeded with its output shown, not piped or redirected.
+
 "Has read" is judged on the session's transcript, which Claude Code and Codex both name in the hook's input:
 every line of the document (of 12 characters or more) must have been shown to the agent since its last
 compaction, by whatever tool. A partial read, or a document changed since, does not count, and a subagent must read
 it itself. This proves that the text is in the agent's context, not that the agent follows it: pair a guide with
 a check (a linter, a test) wherever one is possible.
 
-A missing document, or a session without a transcript, is reported on stderr and blocks nothing. Writes are
+A missing document or program, or a session without a transcript, is reported on stderr and blocks nothing. Writes are
 seen as for protected paths, with the same limits, except that deleting or moving a parent directory passes.
 
 A rule plugin (below) gives guides for every repository, in a `guides.toml` beside its `hints.toml`. There,
 `paths` match absolute paths (`**/pyproject.toml`), and `doc` is a file of the plugin's package or a path from
-`~` or `/`.
+`~` or `/`. A plugin's guide may also have a check:
+
+```toml
+check = "plan.py check {file}"
+```
+
+`hintguard lint-hook` runs it on each covered file that a file tool (Write, Edit, apply_patch) has just written; when it
+fails, the agent gets its output and is told to fix the file. The write is not undone, and writes by shell commands
+are not checked. Since hintguard runs a check by itself, a repository's `.hintguard.toml` cannot declare one.
 
 ## Rule plugins
 

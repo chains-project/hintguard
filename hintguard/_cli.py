@@ -11,7 +11,6 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from functools import partial as bind
 from importlib.metadata import version
 from typing import Any
 
@@ -32,9 +31,9 @@ def verdict(command: str, cwd: str) -> tuple[list[Hint], str | None]:
     return hints, error
 
 
-def verdict_full(command: str, cwd: str, seen: _guides.Seen | None = None) -> tuple[list[Hint], str | None, str | None, str | None]:
+def verdict_full(command: str, cwd: str, evidence: _guides.Evidence | None = None) -> tuple[list[Hint], str | None, str | None, str | None]:
     """As verdict, plus the kind of nah's failure and why its check was partial (see _nah), each None
-    when it does not apply. `seen` tells which documents the agent has read (by default none). During a verified `nah nap all`, own rules pause; nah delegates itself."""
+    when it does not apply. `evidence` tells what the agent has read (by default nothing). During a verified `nah nap all`, own rules pause; nah delegates itself."""
     rules = [] if _nap.paused() else _rules.check(command, cwd)
     error = error_kind = partial = None
     try:
@@ -45,14 +44,14 @@ def verdict_full(command: str, cwd: str, seen: _guides.Seen | None = None) -> tu
         error, error_kind = str(e), e.kind
     hints = [hint(r) for r in rules]
     if not _nap.paused():
-        hints += guided(_guides.check_command, command, cwd, seen)
+        hints += guided(_guides.check_command, command, cwd, evidence)
     return hints, error, error_kind, partial
 
 
-def guided(check: Callable[..., list[Hint]], what: Any, cwd: str, seen: _guides.Seen | None = None) -> list[Hint]:
+def guided(check: Callable[..., list[Hint]], what: Any, cwd: str, evidence: _guides.Evidence | None = None) -> list[Hint]:
     """The guides' hints; a failure of theirs is reported and never takes the other rules down."""
     try:
-        return check(what, cwd, *([seen] if seen else []))
+        return check(what, cwd, *([evidence] if evidence else []))
     except Exception as e:  # noqa: BLE001
         _plugins.warn(f"guides not checked: {type(e).__name__}: {e}")
         return []
@@ -83,7 +82,7 @@ def file_hook(payload: dict[str, Any]) -> int:
         return 0
     t = time.monotonic()
     hints = [hint(r) for r in _rules.check_files(_files.written(tool, tool_input))]
-    hints += guided(_guides.check_paths, paths, payload.get("cwd") or os.getcwd(), bind(_seen.seen, payload=payload))
+    hints += guided(_guides.check_paths, paths, payload.get("cwd") or os.getcwd(), _seen.evidence(payload))
     if hints:
         _log.record(payload.get("session_id"), payload.get("tool_use_id"), [h.rule for h in hints],
                     (time.monotonic() - t) * 1000)
@@ -100,7 +99,7 @@ def cmd_hook(_: argparse.Namespace) -> int:
     command = (payload.get("tool_input") or {}).get("command") or ""
     t = time.monotonic()
     hints, error, error_kind, partial = verdict_full(command, payload.get("cwd") or os.getcwd(),
-                                                     bind(_seen.seen, payload=payload))
+                                                     _seen.evidence(payload))
     _log.record(payload.get("session_id"), payload.get("tool_use_id"), [h.rule for h in hints],
                 (time.monotonic() - t) * 1000, error_kind=error_kind, partial_cause=partial)
     if error:
@@ -151,10 +150,13 @@ def cmd_plugins(a: argparse.Namespace) -> int:
 def cmd_guide(a: argparse.Namespace) -> int:
     """Print the document of one guide that applies in --cwd."""
     found = [g for root in _guides.roots(os.path.realpath(a.cwd)) for g in _guides.load(root)[0]] + _guides.of_plugins()[0]
-    known = {g.name: g for g in reversed(found) if g.doc is not None}
+    known = {g.name: g for g in reversed(found) if g.on == "edit"}
     if a.name not in known:
         print(f"hintguard: no guide {a.name} with a document here; known: {', '.join(sorted(known)) or 'none'}", file=sys.stderr)
         return 1
+    if (command := known[a.name].command) is not None:
+        print(f"Run `{command}`.")
+        return 0
     with open(known[a.name].doc_path, encoding="utf-8") as f:
         print(f.read().rstrip("\n"))
     return 0
@@ -167,11 +169,14 @@ def cmd_guides(a: argparse.Namespace) -> int:
     guides = [g for loaded, _ in found for g in loaded]
     problems = [p for _, invalid in found for p in invalid]
     problems += [f"guide {g.name}: no document {g.doc_path}" for g in guides if g.doc and not os.path.isfile(g.doc_path)]
+    problems += [f"guide {g.name}: no program {words.split()[0]}" for g in guides for words in (g.command, g.check)
+                 if words and _guides.program(words.split()[0]) is None]
     if a.json:
         print(json.dumps([{"name": g.name, "on": g.on, "paths": g.paths, "why": g.why, "rewrite": g.rewrite,
-                           "doc": g.doc_path if g.doc else None, "base": g.base} for g in guides]))
+                           "doc": g.doc_path if g.doc else None, "command": g.command, "check": g.check, "base": g.base} for g in guides]))
     for g in [] if a.json else guides:
-        print(f"{g.name} ({g.on}): {', '.join(g.paths)}" + (f" -> {g.doc}" if g.doc else ""))
+        print(f"{g.name} ({g.on}): {', '.join(g.paths)}" + (f" -> {g.doc}" if g.doc else "")
+              + (f" -> `{g.command}`" if g.command else "") + (f", then `{g.check}`" if g.check else ""))
     for problem in problems:
         _plugins.warn(problem)
     return 1 if problems else 0
@@ -179,7 +184,7 @@ def cmd_guides(a: argparse.Namespace) -> int:
 
 def cmd_lint_hook(_: argparse.Namespace) -> int:
     """PostToolUse: block (send the agent back) when the file just written is a shell script with
-    an SC2310 finding; silent otherwise."""
+    an SC2310 finding, or when the check of a plugin's guide refuses it; silent otherwise."""
     payload = json.load(sys.stdin)
     tool, tool_input = payload.get("tool_name"), payload.get("tool_input") or {}
     if tool in WRITE_TOOLS:
@@ -196,8 +201,13 @@ def cmd_lint_hook(_: argparse.Namespace) -> int:
         if path and (found := _errexit.file_findings(path)):
             text = "; ".join(f.rstrip(".") for f in found[:5])
             reasons.append(f"{path} switches off set -e (shellcheck SC2310): {text}.")
-    if reasons:
-        print(json.dumps({"decision": "block", "reason": " ".join(reasons) + f" {_errexit.FIX}"}))
+    messages = [" ".join(reasons) + f" {_errexit.FIX}"] if reasons else []
+    try:
+        messages += _guides.failures(paths, payload.get("cwd") or os.getcwd())
+    except Exception as e:  # noqa: BLE001
+        _plugins.warn(f"checks not run: {type(e).__name__}: {e}")
+    if messages:
+        print(json.dumps({"decision": "block", "reason": "\n".join(messages)}))
     return 0
 
 
@@ -296,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--cwd", default=".")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_guides)
-    s = sub.add_parser("guide", help="print the document of a guide")
+    s = sub.add_parser("guide", help="print the document of a guide, or name its command")
     s.add_argument("name")
     s.add_argument("--cwd", default=".")
     s.set_defaults(fn=cmd_guide)
