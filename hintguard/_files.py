@@ -1,4 +1,4 @@
-"""The files a tool call writes, and their new text: what plugin FILE_RULES check.
+"""The files a tool call writes, and their new text: what plugin FILE_RULES and guides check.
 
 Claude Code's Write (`content`), Edit (`new_string`), MultiEdit (`edits[].new_string`) and NotebookEdit
 (`new_source`) name the file in `file_path` (`notebook_path`); Codex's apply_patch puts a patch in
@@ -39,3 +39,11 @@ def written(tool: str, tool_input: dict[str, Any]) -> dict[str, str]:
     if tool == PATCH_TOOL:
         return patched(str(tool_input.get("command") or ""))
     return {}
+
+
+def paths(tool: str, tool_input: dict[str, Any]) -> list[str]:
+    """Every file the call writes, creates, moves to or deletes."""
+    if tool == PATCH_TOOL:
+        patch = str(tool_input.get("command") or "")
+        return [m.group(1) for line in patch.splitlines() if (m := _PATCH_HEADER.match(line))]
+    return list(written(tool, tool_input))

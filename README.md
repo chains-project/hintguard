@@ -87,7 +87,7 @@ hintguard setup        # turn on the nah rules hintguard expects (50 of 60)
 Claude Code, `~/.claude/settings.json`:
 
 ```json
-{"hooks": {"PreToolUse": [{"matcher": "Bash|Monitor", "hooks": [{"type": "command", "command": "hintguard hook"}]}],
+{"hooks": {"PreToolUse": [{"matcher": "Bash|Monitor|Write|Edit|MultiEdit|NotebookEdit", "hooks": [{"type": "command", "command": "hintguard hook"}]}],
            "PostToolUse": [{"matcher": "Write|Edit|MultiEdit", "hooks": [{"type": "command", "command": "hintguard lint-hook"}]}]}}
 ```
 
@@ -95,10 +95,12 @@ The `set -e` checks need [shellcheck](https://www.shellcheck.net/) 0.8 or later,
 `~/.local/bin`, or named by `HINTGUARD_SHELLCHECK`.
 
 `Monitor` (a background shell watch) runs a shell command too; hintguard checks both tools.
-Codex, `~/.codex/hooks.json` (matcher `Bash`). Then trust the hook once in Codex's `/hooks` view:
+The file tools are there for protected paths and plugin file rules.
+Codex, `~/.codex/hooks.json` (matchers `Bash` and `apply_patch`). Then trust the hook once in Codex's `/hooks` view:
 
 ```json
-{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "/absolute/path/to/hintguard hook"}]}],
+{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "/absolute/path/to/hintguard hook"}]},
+                          {"matcher": "apply_patch", "hooks": [{"type": "command", "command": "/absolute/path/to/hintguard hook"}]}],
            "PostToolUse": [{"matcher": "apply_patch", "hooks": [{"type": "command", "command": "/absolute/path/to/hintguard lint-hook"}]}]}}
 ```
 
@@ -108,7 +110,8 @@ Codex, `~/.codex/hooks.json` (matcher `Bash`). Then trust the hook once in Codex
 hintguard check CMD [--cwd DIR] [--json]   # dry-run one command: the deny line, or nothing
 hintguard hook                              # PreToolUse hook: hook JSON on stdin, deny JSON on stdout
 hintguard lint-hook                         # PostToolUse hook: blocks a written script that switches off set -e
-hintguard check-write PATH < TEXT [--json]  # dry-run writing TEXT to PATH against the plugins' file rules
+hintguard check-write PATH < TEXT [--json]  # dry-run writing TEXT to PATH against the plugins' file rules and guides
+hintguard guides [--cwd DIR] [--json]       # the .hintguard.toml guides that apply; exit 1 if one is invalid
 hintguard plugins [--json]                  # the installed rule plugins; nothing when there is none
 hintguard lint FILE...                      # FILE: line N: message per SC2310 finding; exit 1 if any
 hintguard lint --staged [--all] [--cwd DIR] # the same for what a git commit would record (the index)
@@ -136,6 +139,30 @@ overrides): time, session and tool-call ids, rules, latency, how nah failed (`er
 `timeout`, `exit`), and why it checked only partially (`partial_cause`: `incomplete`, a command it
 cannot fully analyze, such as a script it does not model; `deadline`, its evaluation deadline ran out).
 `hintguard stats` counts both. The command text is never logged.
+
+## Protected paths
+
+A repository declares the paths agents must not write in `.hintguard.toml`:
+
+```toml
+[[guide]]
+name = "generated"
+on = "write"
+paths = ["gen/**", "*.lock"]                      # relative to this file; ** crosses directories
+rewrite = "Edit schema.sql, then run make gen."   # optional: what to do instead
+why = "make gen overwrites these files."
+```
+
+`sed -i s/a/b/ gen/api.py`, or an edit of that file, is then denied with
+`Denied (guide-generated): Edit schema.sql, then run make gen. Why: make gen overwrites these files.`
+
+The written path selects the rules: each `.hintguard.toml` from its directory up to the root of its git
+repository. Reads pass. hintguard sees the file tools, redirects, and the usual writing commands (`tee`,
+`sed -i`, `perl -i`, `cp`, `mv`, `ln`, `rm`, `truncate`, `touch`, `dd`, `curl -o`, `wget -O`, `rsync`, `git rm`,
+`git mv`, `find -delete`), through literal `cd`s, variables, loops and symlinks, and when a parent directory is
+deleted or moved. It does not see what a program writes on its own: `make gen` passes, as it should, and so
+do `python3 script.py`, an inline Python script and a formatter. This keeps an agent on the right path; it
+is no protection against one set on writing, which can also edit `.hintguard.toml` unless the file lists itself.
 
 ## Rule plugins
 

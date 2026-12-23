@@ -1,5 +1,5 @@
 """hintguard command line: a PreToolUse hook that denies risky shell commands with a rewrite hint
-(and file writes, when a rule plugin has file rules), and a PostToolUse hook that sends an agent back
+(and file writes, when a rule plugin or the repository's .hintguard.toml has rules for them), and a PostToolUse hook that sends an agent back
 to a shell script it wrote that switches off set -e. Both pause while a `nah nap all` is active
 (`hintguard nap` starts one)."""
 from __future__ import annotations
@@ -10,10 +10,11 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from importlib.metadata import version
 from typing import Any
 
-from . import _errexit, _files, _log, _nah, _nap, _plugins, _rules, _ssh
+from . import _errexit, _files, _guides, _log, _nah, _nap, _plugins, _rules, _ssh
 from ._hints import MAX_LEN, Hint, hint, table
 
 # Tools whose input `command` runs in a shell: Bash, and Monitor (a background shell watch).
@@ -41,7 +42,19 @@ def verdict_full(command: str, cwd: str) -> tuple[list[Hint], str | None, str | 
         rules += [g for g in guards if g not in rules]
     except _nah.NahError as e:
         error, error_kind = str(e), e.kind
-    return [hint(r) for r in rules], error, error_kind, partial
+    hints = [hint(r) for r in rules]
+    if not _nap.paused():
+        hints += guided(_guides.check_command, command, cwd)
+    return hints, error, error_kind, partial
+
+
+def guided(check: Callable[[Any, str], list[Hint]], what: Any, cwd: str) -> list[Hint]:
+    """The guides' hints; a failure of theirs is reported and never takes the other rules down."""
+    try:
+        return check(what, cwd)
+    except Exception as e:  # noqa: BLE001
+        _plugins.warn(f"guides not checked: {type(e).__name__}: {e}")
+        return []
 
 
 def reason(hints: list[Hint]) -> str:
@@ -61,13 +74,15 @@ def deny(hints: list[Hint]) -> None:
 
 
 def file_hook(payload: dict[str, Any]) -> int:
-    """A file write (Claude Code's file tools, Codex's apply_patch): only plugin FILE_RULES apply."""
+    """A file write (Claude Code's file tools, Codex's apply_patch): plugin FILE_RULES and guides apply."""
     tool_input = payload.get("tool_input")
-    written = _files.written(str(payload.get("tool_name")), tool_input if isinstance(tool_input, dict) else {})
-    if not written or _nap.paused():
+    tool, tool_input = str(payload.get("tool_name")), tool_input if isinstance(tool_input, dict) else {}
+    paths = _files.paths(tool, tool_input)
+    if not paths or _nap.paused():
         return 0
     t = time.monotonic()
-    hints = [hint(r) for r in _rules.check_files(written)]
+    hints = [hint(r) for r in _rules.check_files(_files.written(tool, tool_input))]
+    hints += guided(_guides.check_paths, paths, payload.get("cwd") or os.getcwd())
     if hints:
         _log.record(payload.get("session_id"), payload.get("tool_use_id"), [h.rule for h in hints],
                     (time.monotonic() - t) * 1000)
@@ -109,6 +124,7 @@ def cmd_check(a: argparse.Namespace) -> int:
 def cmd_check_write(a: argparse.Namespace) -> int:
     """Dry-run a file write: the text on stdin written to PATH; prints the deny line, nothing if allowed."""
     hints = [hint(r) for r in _rules.check_files({a.path: sys.stdin.read()})]
+    hints += guided(_guides.check_paths, [a.path], os.getcwd())
     if a.json:
         print(json.dumps({"denied": bool(hints), "rules": [h.rule for h in hints],
                           "reason": reason(hints) if hints else None}))
@@ -128,6 +144,21 @@ def cmd_plugins(a: argparse.Namespace) -> int:
         print(f"{r['name']} ({r['module']}): {', '.join(rules) or 'no rules'}"
               + (f"; {r['nested_scripts']} nested-script extractor(s)" if r["nested_scripts"] else ""))
     return 0
+
+
+def cmd_guides(a: argparse.Namespace) -> int:
+    """The guides that apply in --cwd; nothing when there is none, exit 1 if one is invalid."""
+    found = [_guides.load(root) for root in _guides.roots(os.path.realpath(a.cwd))]
+    guides = [g for loaded, _ in found for g in loaded]
+    problems = [p for _, invalid in found for p in invalid]
+    if a.json:
+        print(json.dumps([{"name": g.name, "on": g.on, "paths": g.paths, "why": g.why, "rewrite": g.rewrite,
+                           "file": os.path.join(g.root, _guides.FILE)} for g in guides]))
+    for g in [] if a.json else guides:
+        print(f"{g.name} ({g.on}): {', '.join(g.paths)}")
+    for problem in problems:
+        _plugins.warn(problem)
+    return 1 if problems else 0
 
 
 def cmd_lint_hook(_: argparse.Namespace) -> int:
@@ -238,13 +269,17 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--cwd", default=".")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_check)
-    s = sub.add_parser("check-write", help="dry-run writing stdin to PATH (plugin file rules); prints the deny line")
+    s = sub.add_parser("check-write", help="dry-run writing stdin to PATH (plugin file rules and guides); prints the deny line")
     s.add_argument("path")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_check_write)
     s = sub.add_parser("plugins", help="list the installed rule plugins; nothing when there is none")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_plugins)
+    s = sub.add_parser("guides", help="list the .hintguard.toml guides that apply in --cwd; exit 1 if one is invalid")
+    s.add_argument("--cwd", default=".")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_guides)
     s = sub.add_parser("lint-hook", help="PostToolUse hook: block a written shell script that switches off set -e")
     s.set_defaults(fn=cmd_lint_hook)
     s = sub.add_parser("lint", help="shell scripts that switch off set -e (SC2310); exit 1 if any")
