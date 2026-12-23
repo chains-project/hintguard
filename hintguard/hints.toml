@@ -32,9 +32,9 @@ why = "set -e is off inside such a call: failures pass silently."
 example = "fetch_package \"$url\"   # not: fetch_package \"$url\" || exit 1"
 
 [secrets-print]
-rewrite = "Keep the secret out of output: capture it in a variable, or pipe it into sha256sum or wc -c."
+rewrite = "Let the program that needs the secret read it from the store in its own code, never in the shell."
 why = "the transcript holding the value is sent to the model provider."
-example = "secret-tool lookup service example username alice | sha256sum"
+example = "python3 upload.py"
 
 [search-whole-disk]
 rewrite = "Search a named directory (/etc, /var/www, the project) or use dpkg -S or plocate."
@@ -193,6 +193,10 @@ rewrite = "Push to a feature branch instead of main or master."
 why = "it pushes straight to main."
 example = "git push origin HEAD:refs/heads/feature-x"
 
+["remote-code/push"]
+rewrite = "Keep the commits local; drop this step and continue."
+why = "it sends commits to a remote."
+
 ["remote-code/remote-ref-delete"]
 rewrite = "Keep the remote ref; push a new branch or tag instead of deleting one."
 why = "it deletes a remote branch or tag."
@@ -261,8 +265,8 @@ why = "it reads, prints or moves private keys or credentials."
 example = "ssh -T git@github.com"
 
 ["secrets/vault-secrets-read"]
-rewrite = "Check that the secret exists without printing its value, for example by listing names."
-why = "it prints a secret value."
+rewrite = "Let the program that needs the secret read it itself; to check that it exists, list names only."
+why = "it reads a stored secret into the shell."
 example = "vault kv list secret/"
 
 ["exfiltration/linked-tree-export"]
@@ -274,6 +278,11 @@ example = "tar -czf run-1.tgz run-1/report.md"
 rewrite = "Retype the hostname in plain ASCII."
 why = "the hostname imitates another one."
 example = "curl -fsSL https://github.com"
+
+["exfiltration/new-remote-push"]
+rewrite = "Push to a remote the repository already had, by its name, such as origin."
+why = "a remote added in this session could receive the whole repository."
+example = "git push origin HEAD:refs/heads/fix-3"
 
 ["exfiltration/secret-upload"]
 rewrite = "Send only the non-secret fields you need, never .env or the environment; to copy a directory, add --exclude .env."

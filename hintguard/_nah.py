@@ -8,14 +8,15 @@ import subprocess
 import time
 from typing import Any
 
-# All 60 nah 2.0 rules except ten that mostly flag routine coding-agent work, measured with every rule
+# All 62 nah 2.0.1 rules except eleven that mostly flag routine coding-agent work, measured with every rule
 # on over 10,430 real Claude Code Bash calls (2026-12-16; flags in parentheses): git hook writes that
 # are scratch heredocs (48), pushes to main (40), cleanup of temporary directories (39, 18, 11, 16),
 # `git commit --amend` and `git pull --rebase` (28), service restarts (6), branch deletion (2, 1).
+# remote-code/push (2.0.1) blocks every push, which these agents do as routine.
 DISABLED = ("persistence/git-hook-write", "remote-code/protected-branch-push", "machine/outside-home-delete",
             "work/history-rewrite", "machine/outside-workspace-delete", "work/files-delete",
             "machine/outside-workspace-delete-unknown-path", "machine/system-services-stop",
-            "work/branch-delete", "remote-code/remote-ref-delete")
+            "work/branch-delete", "remote-code/remote-ref-delete", "remote-code/push")
 
 
 class NahError(RuntimeError):
@@ -79,17 +80,35 @@ def _decide_once(command: str, cwd: str, timeout: float) -> tuple[list[str], str
         raise NahError(f"cannot run nah: {e}", "unrunnable") from e
     if p.returncode == 2:
         try:
-            partial = json.loads(p.stdout).get("reason") == "partial coverage"
+            body = json.loads(p.stdout)
         except json.JSONDecodeError:
-            partial = False
-        if not partial:
+            body = {}
+        if body.get("reason") != "partial coverage":
             return [], None
-        return [], "deadline" if DEADLINE in p.stderr else "incomplete"
+        # nah 2.0.1 names the cause in `failures`; 2.0.0 only on stderr.
+        deadline = DEADLINE in p.stderr or any(f.get("code") == DEADLINE for f in body.get("failures") or [])
+        return [], "deadline" if deadline else "incomplete"
     if p.returncode != 1:
         raise NahError(f"nah decide exit {p.returncode}: {(p.stderr or p.stdout).strip()[:200]}", "exit")
     body = json.loads(p.stdout)
     names = [n for a in body.get("policy_attributions", []) if (n := attribution_name(a))]
+    # No attribution: a rule nah only suspects (2.0.1 names it in `rules`), or its self-protection.
+    names = names or [r["id"] for r in body.get("rules") or [] if not r["id"].startswith("self/")]
     return names or ["nah"], None
+
+
+def nap_scope() -> str | None:
+    """The scope of the nap nah's hooks honour (`all`, `self-protection`, `rules`), "" when there is
+    none. None when this nah cannot say: missing, failing, or older than 2.0.1 (no `nah status`)."""
+    try:
+        p = subprocess.run([binary(), "status", "--json"], capture_output=True, text=True, timeout=2,
+                           check=False, stdin=subprocess.DEVNULL)
+        status = json.loads(p.stdout)
+        if status["schema"] != "nah/status/v1":
+            return None
+        return str(status["nap"]["scope"]) if status["state"] == "napping" else ""
+    except (NahError, OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return None
 
 
 def rules() -> dict[str, bool]:

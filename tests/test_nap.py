@@ -2,7 +2,7 @@
 
 tests/data/nap/ holds naps nah 1.8.0 wrote itself (`nah nap all`, `nah nap`, `nah nap fs-forkbomb
 db-destroy`) in a throwaway HOME, with that HOME's throwaway key: the reference the MAC check is
-validated against.
+validated against. The file is the fallback for a nah without `nah status`.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from hintguard import _cli, _nap
+from hintguard import _cli, _nah, _nap
 
 DATA = Path(__file__).parent / "data" / "nap"
 ALL = json.loads((DATA / "nap-all.json").read_text())
@@ -41,17 +41,17 @@ def test_mac_of_every_mode_verifies(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 def test_all_nap_pauses_while_active(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     install(tmp_path, monkeypatch, "nap-all.json")
-    assert _nap.paused(ALL["started_at"])
-    assert _nap.paused(ALL["expires_at"] - 1)
-    assert not _nap.paused(ALL["expires_at"])
-    assert not _nap.paused(ALL["started_at"] - 1)
+    assert _nap.paused_by_file(ALL["started_at"])
+    assert _nap.paused_by_file(ALL["expires_at"] - 1)
+    assert not _nap.paused_by_file(ALL["expires_at"])
+    assert not _nap.paused_by_file(ALL["started_at"] - 1)
 
 
 @pytest.mark.parametrize("name", ["nap-self.json", "nap-guards.json"])
 def test_other_modes_do_not_pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     install(tmp_path, monkeypatch, name)
     nap = json.loads((DATA / name).read_text())
-    assert not _nap.paused(nap["started_at"])
+    assert not _nap.paused_by_file(nap["started_at"])
 
 
 @pytest.mark.parametrize("change", [
@@ -66,19 +66,19 @@ def test_other_modes_do_not_pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 def test_forged_nap_does_not_pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                    change: dict[str, object]) -> None:
     install(tmp_path, monkeypatch, {**ALL, **change})
-    assert not _nap.paused(ALL["started_at"])
+    assert not _nap.paused_by_file(ALL["started_at"])
 
 
 def test_no_nap_shared_key_or_symlink_does_not_pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_nap, "STATE_DIR", tmp_path / "missing")
-    assert not _nap.paused(ALL["started_at"])
+    assert not _nap.paused_by_file(ALL["started_at"])
     state = install(tmp_path, monkeypatch, "nap-all.json")
     (state / "nap.key").chmod(0o644)
-    assert not _nap.paused(ALL["started_at"])
+    assert not _nap.paused_by_file(ALL["started_at"])
     (state / "nap.key").chmod(0o600)
     (state / "nap.json").rename(state / "real.json")
     (state / "nap.json").symlink_to(state / "real.json")
-    assert not _nap.paused(ALL["started_at"])
+    assert not _nap.paused_by_file(ALL["started_at"])
 
 
 def hook(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], cmd: str, payload: Mapping[str, object]) -> str:
@@ -110,3 +110,43 @@ def test_nap_runs_nah_nap_all(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
     monkeypatch.setenv("HINTGUARD_NAH", str(fake))
     assert _cli.main(["nap"]) == 3
     assert capfd.readouterr().out == "args: nap all\n"
+
+
+NAPPING = '{"schema":"nah/status/v1","v":1,"state":"napping","nap":{"scope":"%s","expires_at":1},"nap_error":null}'
+AWAKE = '{"schema":"nah/status/v1","v":1,"state":"awake","nap":null,"nap_error":null}'
+UNAVAILABLE = '{"schema":"nah/status/v1","v":1,"state":"unavailable","nap":null,"nap_error":"home-unavailable"}'
+
+
+@pytest.mark.parametrize(("status", "code", "paused"), [
+    (NAPPING % "all", 0, True), (NAPPING % "self-protection", 0, False), (NAPPING % "rules", 0, False),
+    (AWAKE, 0, False), (UNAVAILABLE, 2, False)])
+def test_nah_status_decides_over_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str,
+                                          code: int, paused: bool) -> None:
+    install(tmp_path, monkeypatch, "nap-all.json")
+    monkeypatch.setattr("hintguard._nap.time.time", lambda: ALL["started_at"] + 1)
+    fake = tmp_path / "fake-nah"
+    fake.write_text(f"#!/bin/sh\necho '{status}'\nexit {code}\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("HINTGUARD_NAH", str(fake))
+    assert _nap.paused() is paused
+
+
+@pytest.mark.parametrize("script", ["echo \"error: unrecognized subcommand 'status'\" >&2; exit 2", "echo '{}'",
+                                    None])
+def test_a_nah_without_status_falls_back_to_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                     script: str | None) -> None:
+    fake = tmp_path / "fake-nah"
+    if script is not None:
+        fake.write_text(f"#!/bin/sh\n{script}\n")
+        fake.chmod(0o755)
+    monkeypatch.setenv("HINTGUARD_NAH", str(fake))
+    assert not _nap.paused()
+    install(tmp_path, monkeypatch, "nap-all.json")
+    monkeypatch.setattr("hintguard._nap.time.time", lambda: ALL["started_at"] + 1)
+    assert _nap.paused()
+
+
+@pytest.mark.skipif(not shutil.which("nah"), reason="nah not installed")
+def test_the_installed_nah_reports_its_nap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert _nah.nap_scope() == ""

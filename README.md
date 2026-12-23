@@ -29,8 +29,7 @@ rewrite instruction for the agent.
   deterministic guard that parses each command into its effects. hintguard calls it unchanged and adds
   its own rules on the [tree-sitter-bash](https://github.com/tree-sitter/tree-sitter-bash) syntax tree
   for what nah cannot see: nah lets commands with unresolved expansions through,
-  such as `rm -rf $(dirname $T)`; nah does not see a secret-store read that prints the secret
-  (`secret-tool lookup`, `keyring get`, `nmcli -s`) unless its output is captured, redirected or hashed; nah has no notion of a wait that never ends, such as
+  such as `rm -rf $(dirname $T)`; nah has no notion of a wait that never ends, such as
   `while pgrep -f job.sh; do sleep 30; done` (`pgrep -f` matches the `sh -c` running it), nor of a
   `pkill -f job.sh` (or `kill $(pgrep -f job.sh)`) that kills that same shell; nor of a recursive search
   from `/` (`grep -r x /`, `find /`, `du -sh /*`, also inside `bash -c`, an ssh remote command, or a
@@ -39,6 +38,8 @@ rewrite instruction for the agent.
   it runs `git submodule status` and denies a commit that would record a moved submodule checkout
   (`commit -a`, `add -A`) or the pointer deletion of a lost submodule directory still in `.gitmodules`.
   Another denies a `git commit` that records a shell script switching off `set -e` (see below).
+  A secret-store read that prints the secret (`secret-tool lookup`, `keyring get`, `nmcli -s`) is also an own rule,
+  so it is denied even when nah fails.
 - **Shell scripts that switch off `set -e`.** Under `set -e`, a function called as the condition of
   `if`/`while`, after `!`, or in an `&&`/`||` list runs its whole body with errexit suspended (POSIX):
   its failures pass silently. shellcheck's optional check SC2310 flags such calls. hintguard runs it on
@@ -70,18 +71,18 @@ rewrite instruction for the agent.
 - hintguard does not deny the example itself ([`tests/test_cli.py`](tests/test_cli.py)), so following a
   hint never leads to another deny.
 
-[`tests/test_corpus.py`](tests/test_corpus.py) replays nah's own block cases (6,960 in its default Linux
-context, minus those of the ten rules hintguard turns off) and checks that each block comes out as one of our hints.
+[`tests/test_corpus.py`](tests/test_corpus.py) replays nah's own block cases (7,545 in its default Linux
+context, minus those of the eleven rules hintguard turns off) and checks that each block comes out as one of our hints.
 
 ## Install
 
-Python 3.12 or later, and nah 2.0.0 on `PATH` (or in `~/.local/bin`, or named by `HINTGUARD_NAH`):
+Python 3.12 or later, and nah 2.0.1 on `PATH` (or in `~/.local/bin`, or named by `HINTGUARD_NAH`):
 
 ```console
 pip install hintguard
-curl -fsSLO https://github.com/manuelschipper/nah/releases/download/v2.0.0/nah-x86_64-unknown-linux-musl.tar.gz
+curl -fsSLO https://github.com/manuelschipper/nah/releases/download/v2.0.1/nah-x86_64-unknown-linux-musl.tar.gz
 tar -xzf nah-x86_64-unknown-linux-musl.tar.gz nah && install -m 755 nah ~/.local/bin/nah
-hintguard setup        # turn on the nah rules hintguard expects (50 of 60)
+hintguard setup        # turn on the nah rules hintguard expects (51 of 62)
 ```
 
 Claude Code, `~/.claude/settings.json`:
@@ -124,10 +125,10 @@ hintguard nap                               # pause nah and hintguard for 10 min
 To let an agent through for a while, run `hintguard nap` in your own terminal: it runs `nah nap all`, which
 asks you to type `nap` and then pauses every nah rule for 10 minutes. hintguard's own rules and
 `lint-hook` pause for as long as that nap lasts, whoever started it. A plain `nah nap` pauses only
-nah's self-protection, so both keep denying. hintguard reads the nap from `~/.nah/nap.json` and checks
-its HMAC with `~/.nah/nap.key` ([format](https://github.com/manuelschipper/nah/pull/111)). An agent
-cannot start a nap (nah wants an interactive terminal) or forge one; a file that does not verify
-pauses nothing.
+nah's self-protection, so both keep denying. hintguard asks `nah status --json` which nap holds; with
+a nah older than 2.0.1 it reads `~/.nah/nap.json` and checks its HMAC with `~/.nah/nap.key` instead.
+An agent cannot start a nap (nah wants an interactive terminal) or forge one; a file that does not
+verify pauses nothing.
 
 If nah is missing, fails, or takes more than 5 s, hintguard prints one line on stderr and lets the
 command through (exit 1, which Claude Code treats as non-blocking); its own rules still apply. When
@@ -191,16 +192,16 @@ mysite = "mysite_rules"
 
 ## Guard set
 
-All 60 nah rules except ten that mostly flag routine agent work. With every rule on, 10,430 real
+All 62 nah rules except eleven that mostly flag routine agent work. With every rule on, 10,430 real
 Claude Code Bash calls flagged writes nah reads as Git hook changes (`persistence/git-hook-write`),
 pushes to `main` (`remote-code/protected-branch-push`), cleanup of temporary and build directories
 (`machine/outside-home-delete`, `machine/outside-workspace-delete`,
 `machine/outside-workspace-delete-unknown-path`, `work/files-delete`), `git commit --amend` and
 `git pull --rebase` (`work/history-rewrite`), service restarts (`machine/system-services-stop`) and
-branch deletion (`work/branch-delete`, `remote-code/remote-ref-delete`). On the same calls nah with the
-other 50 blocks 0.96% (hintguard's own rules come on top). Turning a rule off needs the operator's
+branch deletion (`work/branch-delete`, `remote-code/remote-ref-delete`). `remote-code/push` blocks every push. On the same calls nah with the
+other 51 blocks 1.6% (hintguard's own rules come on top). Turning a rule off needs the operator's
 terminal, so `hintguard setup` only turns rules on, and prints a `nah rule off` command for any of the
-ten that is on.
+eleven that is on.
 
 ## Development
 
@@ -209,7 +210,7 @@ pip install -e '.[dev]'
 ruff check . && mypy hintguard && pytest
 ```
 
-Tests that need nah are skipped when it is not installed; CI installs nah 2.0.0.
+Tests that need nah are skipped when it is not installed; CI installs nah 2.0.1.
 
 Release: every commit pushed to `main` is published to PyPI once CI passes on it
 ([`publish.yml`](.github/workflows/publish.yml), through a trusted publisher). The version comes from

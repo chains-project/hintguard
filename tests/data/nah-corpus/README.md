@@ -1,7 +1,7 @@
 # nah corpus excerpt
 
 Block cases of [nah](https://github.com/manuelschipper/nah)'s behavioral corpus (`corpus/*.jsonl`,
-commit 4b6e2900, nah v2.0.0), restricted to shell commands in the `default-linux-v1` context: id,
+commit 0f80a1d6, nah v2.0.1), restricted to shell commands in the `default-linux-v1` context: id,
 command and expected rule (`null` = nah self-protection). The `retyped-value` cases are left out: their
 fake, token-shaped values trip GitHub's push protection. MIT License, Copyright (c) 2026 Manuel
 Schipper: see LICENSE.

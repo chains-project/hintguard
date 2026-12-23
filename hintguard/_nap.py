@@ -1,12 +1,11 @@
-"""Whether a verified `nah nap all` is active: hintguard's own rules pause for as long as it lasts.
+"""Whether a `nah nap all` is active: hintguard's own rules pause for as long as it lasts.
 
 `hintguard nap` starts one by running `nah nap all`, so nah's operator-terminal check and its signed
-state guard the pause; an agent cannot forge one. The state is ~/.nah/nap.json, signed with
-HMAC-SHA256 under ~/.nah/nap.key, in the format nah's docs/nap-state.md describes
-(https://github.com/manuelschipper/nah/pull/111), read here from nah's crates/nah-cli/src/nap.rs:
-version 2 (nah 1.x) and 3 (nah 2.x) share the MAC framing. Anything that does not verify reads as no
-nap, as nah reads it. A managed install's nap (version 4, root-owned, no MAC) is not read: it pauses
-nah, not hintguard.
+state guard the pause; an agent cannot forge one. `nah status --json` (nah 2.0.1) says which nap nah's
+hooks honour, managed installs included. When nah cannot say (older, missing or failing), the nap
+is read from ~/.nah/nap.json, signed with HMAC-SHA256 under ~/.nah/nap.key: version 2 (nah 1.x) and 3
+(nah 2.x) share the MAC framing. Anything that does not verify reads as no nap. nah keeps that format
+private and may change it, so it is only the fallback.
 """
 from __future__ import annotations
 
@@ -19,14 +18,22 @@ import time
 from pathlib import Path
 from typing import Any
 
+from . import _nah
+
 STATE_DIR = Path.home() / ".nah"
 VERSIONS = (2, 3)
 DURATION = 600
 MAC_DOMAIN = b"nah nap state v2\0"
 
 
-def paused(now: float | None = None) -> bool:
-    """True while a nap of mode `all`, written and signed by nah, is active."""
+def paused() -> bool:
+    """True while nah honours a nap of scope `all`."""
+    scope = _nah.nap_scope()
+    return paused_by_file() if scope is None else scope == "all"
+
+
+def paused_by_file(now: float | None = None) -> bool:
+    """True while ~/.nah/nap.json holds an active nap of mode `all`, written and signed by nah."""
     nap = _verified()
     if nap is None or nap["mode"] != "all":
         return False

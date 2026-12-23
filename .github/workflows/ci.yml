@@ -10,10 +10,10 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
         with:
           python-version: "3.14"
-      - name: Install nah v2.0.0 (release binary, sha256 pinned)
+      - name: Install nah v2.0.1 (release binary, sha256 pinned)
         run: |
-          curl -fsSL -o nah.tgz https://github.com/manuelschipper/nah/releases/download/v2.0.0/nah-x86_64-unknown-linux-musl.tar.gz
-          echo "142c918690abb7d2f036bb0f1ff7d2224f02a0b44a4892d87818896018e2931d  nah.tgz" | sha256sum -c
+          curl -fsSL -o nah.tgz https://github.com/manuelschipper/nah/releases/download/v2.0.1/nah-x86_64-unknown-linux-musl.tar.gz
+          echo "a256815ac90cec7bda619f2f7747388b81e318692bbec8df8244be6d01a6c85e  nah.tgz" | sha256sum -c
           mkdir -p ~/.local/bin && tar -xzf nah.tgz -C ~/.local/bin nah && echo ~/.local/bin >> $GITHUB_PATH
       - run: pip install -e '.[dev]'
       # Turning a rule off needs a terminal: script(1) gives the runner one.

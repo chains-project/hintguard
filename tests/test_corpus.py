@@ -36,5 +36,5 @@ def test_every_nah_block_becomes_our_hint(monkeypatch: pytest.MonkeyPatch) -> No
             blocked += 1
             assert _cli.reason(hints).split(" Also:")[0] in lines
             assert len(_cli.reason(hints)) <= MAX_LEN
-    # nah v2.0.0 against its own corpus (commit 4b6e2900), run outside its test fixtures: most still block.
+    # nah v2.0.1 against its own corpus (commit 0f80a1d6), run outside its test fixtures: most still block.
     assert blocked / len(cases) > 0.8, f"{blocked}/{len(cases)}"

@@ -148,7 +148,7 @@ def test_reference_pkill_kills_its_own_shell() -> None:
     assert survives_kill("kill $(pgrep -f '[z]z-selfkill-probe4') 2>/dev/null")
 
 
-# secrets-print: the cases of the nah 1.x custom guard it replaces (nah 2.0 blocks none of them).
+# secrets-print: what it sees on its own; nah 2.0.1 also denies a read whose output is kept.
 SECRET_PRINTS = [
     (True, "nmcli -s con show eduroam"),
     (True, "nmcli --show-secrets connection show eduroam"),

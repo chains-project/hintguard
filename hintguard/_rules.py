@@ -1,10 +1,10 @@
 """hintguard's own static rules, on the tree-sitter-bash syntax tree.
 
 They cover what nah cannot see: it lets commands with unresolved expansions through (`rm -rf $(…)`),
-it has no notion of a wait that can never end or of a pkill that kills its own shell, nor of a command
-that prints a secret from a secret store into the agent's transcript, it lets git hooks be skipped, and it never
-looks at the repository a `git commit` runs in (submodule pointers, via `git submodule status`; shell
-scripts that switch off `set -e`, via shellcheck, see _errexit).
+it has no notion of a wait that can never end or of a pkill that kills its own shell, it lets git hooks
+be skipped, and it never looks at the repository a `git commit` runs in (submodule pointers, via `git submodule status`; shell
+scripts that switch off `set -e`, via shellcheck, see _errexit). A command that prints a secret from a
+secret store into the transcript is checked here too, for when nah fails.
 """
 from __future__ import annotations
 
