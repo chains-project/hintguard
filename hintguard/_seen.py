@@ -6,7 +6,8 @@ Codex). So a partial read, a read before a compaction, or a document that change
 A subagent has its own context, hence its own transcript.
 
 A command counts when the agent ran it, with success and since the last compaction, with its output shown: not
-piped, captured or redirected to a file. Its output may change from one run to the next, so it is not compared.
+captured, redirected to a file or piped into anything but a viewer (`| head -40`). Agents page a long help as a
+matter of course, so a part of the output is enough. It may change from one run to the next, so it is not compared.
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from ._guides import Evidence
 
 MIN_LINE = 12  # characters: shorter lines (`---`, `## Goal`) prove nothing
 MAX_LINE = 160  # of a line, compared: tools cut very long lines
+VIEWERS = {"cat", "head", "tail", "sed", "less", "more", "tee"}  # a pipe into these still shows the output
 WAITS = (0.0, 0.3, 0.7)  # seconds before each look: the harness may still be writing its last records
 _COMPACTED = re.compile(r'"subtype": ?"compact_boundary"|^\{(?:"timestamp": ?"[^"]*", ?)?(?:"ordinal": ?\d+, ?)?"type": ?"compacted"')
 
@@ -100,16 +102,31 @@ def _named(words: list[str]) -> list[str]:
     return [os.path.basename(words[0]), *words[1:]] if words else []
 
 
+def _redirected(node: Node) -> bool:
+    return node.type == "redirected_statement" and any(
+        c.type == "file_redirect" and re.match(rb"1?>|&>", c.text or b"") for c in node.children)
+
+
+def _views(stage: Node) -> bool:
+    """Whether this stage of a pipeline passes on the text it gets, or a part of it."""
+    if _redirected(stage):
+        return False
+    if stage.type == "redirected_statement":
+        stage = stage.children[0]
+    name = stage.child_by_field_name("name") if stage.type == "command" else None
+    return name is not None and os.path.basename((name.text or b"").decode(errors="replace")) in VIEWERS
+
+
 def _hidden(node: Node) -> bool:
     """Whether the output of this command goes elsewhere than to the agent."""
-    up = node.parent
+    below, up = node, node.parent
     while up is not None:
-        if up.type in ("pipeline", "command_substitution", "process_substitution", "function_definition"):
+        if up.type in ("command_substitution", "process_substitution", "function_definition") or _redirected(up):
             return True
-        if up.type == "redirected_statement" and any(
-                c.type == "file_redirect" and re.match(rb"1?>|&>", c.text or b"") for c in up.children):
+        if up.type == "pipeline" and not all(
+                _views(s) for s in up.named_children if s.start_byte >= below.end_byte):
             return True
-        up = up.parent
+        below, up = up, up.parent
     return False
 
 

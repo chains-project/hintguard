@@ -66,7 +66,16 @@ COMPACT = {"type": "system", "subtype": "compact_boundary"}
     ([], False),
     (ran("tool.py --help", error=True), False),  # failed, or denied by a hook
     (ran("tool.py --help", result=False), False),  # still running, in the same turn
-    (ran("tool.py --help | head -3"), False),
+    (ran("tool.py --help | head -3"), True),
+    (ran("tool.py --help 2>&1 | head -30"), True),
+    (ran("cd /x && tool.py --help 2>&1 | sed -n 30,80p; ls"), True),
+    (ran("tool.py --help | /usr/bin/tail -5 2>/dev/null | cat"), True),
+    (ran("tool.py --help | wc -l"), False),
+    (ran("tool.py --help | head | wc -l"), False),
+    (ran("tool.py --help | head > /tmp/x"), False),
+    (ran("tool.py --help > /tmp/x | cat"), False),
+    (ran("x=$(tool.py --help | head)"), False),
+    (ran("tool.py --help >/dev/null 2>&1; echo ok"), False),
     (ran("tool.py --help > /tmp/x"), False),
     (ran("tool.py --help &> /tmp/x"), False),
     (ran("x=$(tool.py --help)"), False),
@@ -75,7 +84,7 @@ COMPACT = {"type": "system", "subtype": "compact_boundary"}
     (codex("tool.py --help", code=1), False),
     ([*ran("tool.py --help"), COMPACT], False),
     ([*ran("tool.py --help"), COMPACT, *ran("tool.py --help")], True),
-], ids=range(17))
+], ids=range(26))
 def test_evidence_of_a_run(records: list[dict[str, Any]], expected: bool, tmp_path: Path) -> None:
     path = tmp_path / "s.jsonl"
     path.write_text("".join(json.dumps(r) + "\n" for r in records))
@@ -97,7 +106,7 @@ def test_denied_until_run_and_never_run_by_hintguard(tmp_path: Path, monkeypatch
     payload = {"tool_name": "Write", "cwd": str(tmp_path), "transcript_path": str(log),
                "tool_input": {"file_path": "plan-a.md", "content": "x"}}
     out, _ = call("hook", payload, monkeypatch, capsys)
-    assert "Denied (guide-plan): Run `tool.py --help`, then retry. Why: plans have a schema." in out
+    assert "Denied (guide-plan): Run `tool.py --help`, output shown, then retry. Why: plans have a schema." in out
     assert not (tmp_path / "runs").exists()
     log.write_text("".join(json.dumps(r) + "\n" for r in ran("tool.py --help")))
     assert call("hook", payload, monkeypatch, capsys) == ("", "")

@@ -97,7 +97,7 @@ class Guide:
 
     def hint(self, path: str) -> Hint:
         if self.command is not None:
-            return Hint(f"guide-{self.name}", f"Run `{self.command}`, then retry.", self.why)
+            return Hint(f"guide-{self.name}", f"Run `{self.command}`, output shown, then retry.", self.why)
         if self.doc is not None:
             shown = self.doc.startswith(("~", "/")) or self.base == self.root
             how = f"Read {self.doc}" if shown else f"Run `hintguard guide {self.name}`"

@@ -183,8 +183,9 @@ The first edit of `billing/invoice.py` is denied with `Denied (guide-billing): R
 Why: amounts are integer cents, not floats.` Once the agent has read the document, its edits pass.
 
 The guide can be a command instead of a document, so that its text is always current. Replace `doc` by
-`command = "make api-help"`, one plain command: the denial then says ``Run `make api-help`, then retry.`` The agent
-runs it, hintguard never does. It counts once it has succeeded with its output shown, not piped or redirected.
+`command = "make api-help"`, one plain command: the denial then says ``Run `make api-help`, output shown, then retry.`` The
+agent runs it, hintguard never does. It counts once it has succeeded with its output shown: a pipe into a viewer
+(`| head -40`, `| sed -n 30,80p`) counts, a redirection to a file or a capture in a variable does not.
 
 "Has read" is judged on the session's transcript, which Claude Code and Codex both name in the hook's input:
 every line of the document (of 12 characters or more) must have been shown to the agent since its last
